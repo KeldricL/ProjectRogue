@@ -1534,6 +1534,40 @@ function appendAffiliateLinkCard(parent, row, store, offer) {
   parent.appendChild(linkCard);
 }
 
+const gameCardSteamCovers = new Map();
+
+function lookupGameCardSteamCover(steamUrl, title) {
+  const appId = steamUrl.match(/\/(?:app|games)\/(\d+)(?:[/?#]|$)/i)?.[1];
+  const name = cleanGameValue(title);
+  if (!appId && !name) return Promise.resolve([]);
+  const key = appId ? "app:" + appId : "title:" + name.toLowerCase();
+  if (gameCardSteamCovers.has(key)) return gameCardSteamCovers.get(key);
+
+  const request = new Promise(resolve => {
+    const callback = "rogueSteamCover_" + Array.from(crypto.getRandomValues(new Uint32Array(2)), number => number.toString(16)).join("");
+    const script = document.createElement("script");
+    const url = new URL(API_URL);
+    url.searchParams.set("rogueSteamCover", "1");
+    url.searchParams.set("callback", callback);
+    url.searchParams.set(appId ? "appId" : "title", appId || name);
+    const timeout = setTimeout(() => finish([]), 12000);
+    function finish(result) {
+      clearTimeout(timeout);
+      delete window[callback];
+      script.remove();
+      resolve(Array.isArray(result) ? result.filter(value => typeof value === "string" &&
+        /^https:\/\/[^/]+\.steamstatic\.com\//i.test(value)) : []);
+    }
+    window[callback] = finish;
+    script.onerror = () => finish([]);
+    script.onload = () => { if (window[callback]) finish([]); };
+    script.src = url.href;
+    document.head.appendChild(script);
+  });
+  gameCardSteamCovers.set(key, request);
+  return request;
+}
+
 function appendSurpriseLinks(parent, row) {
   const foundLinks = [1, 2].map(function (index) {
     const url = cleanGameValue(row["url" + index]);
@@ -1580,23 +1614,34 @@ function appendSurpriseLinks(parent, row) {
       thumbnailAnchor.setAttribute("aria-label", label + " thumbnail (opens in a new tab)");
       thumbnailAnchor.addEventListener("click", function () { trackSurpriseLinkClick(row, link, link.index); });
       const thumbnailCandidates = getSurpriseThumbnailCandidates(link);
-      if (thumbnailCandidates.length) {
+      if (link.kind === "steam" || thumbnailCandidates.length) {
         const image = document.createElement("img");
         image.alt = "";
         image.loading = "lazy";
-        let thumbnailCandidateIndex = 0;
-        image.addEventListener("error", function () {
-          thumbnailCandidateIndex += 1;
-          if (thumbnailCandidateIndex < thumbnailCandidates.length) {
-            image.src = thumbnailCandidates[thumbnailCandidateIndex];
+        const steamLogo = link.kind === "steam" ? thumbnailCandidates.pop() : null;
+        let candidateIndex = 0;
+        let checkedSteam = false;
+
+        async function tryNextThumbnail() {
+          if (!image.parentNode) return;
+          if (candidateIndex >= thumbnailCandidates.length && link.kind === "steam" && !checkedSteam) {
+            checkedSteam = true;
+            const covers = await lookupGameCardSteamCover(link.url, row.c0).catch(() => []);
+            if (!image.isConnected) return;
+            thumbnailCandidates.push(...covers.filter(url => !thumbnailCandidates.includes(url)));
+            if (steamLogo) thumbnailCandidates.push(steamLogo);
+          }
+          if (candidateIndex < thumbnailCandidates.length) {
+            image.src = thumbnailCandidates[candidateIndex++];
           } else {
             thumbnailAnchor.classList.add("thumbnail-unavailable");
-            image.remove();
             thumbnailAnchor.textContent = kindLabel;
           }
-        });
+        }
+
+        image.addEventListener("error", tryNextThumbnail);
         thumbnailAnchor.appendChild(image);
-        image.src = thumbnailCandidates[0];
+        tryNextThumbnail();
       } else {
         thumbnailAnchor.classList.add("thumbnail-unavailable");
         thumbnailAnchor.textContent = kindLabel;
