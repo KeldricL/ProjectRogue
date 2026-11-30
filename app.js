@@ -338,14 +338,15 @@ function textFormatter(cell) {
 function gameNameFormatter(cell) {
   const gameName = cell.getValue() == null ? "" : String(cell.getValue());
   const row = cell.getRow().getData();
-  const note = String(row.note0 || "").trim();
+  let note = String(row.note0 || "").trim();
+  if (note.toLocaleLowerCase() === "false") note = "";
   const name = document.createElement("span");
   name.className = "game-name-card-trigger";
   name.textContent = gameName;
   name.setAttribute("role", "button");
   name.setAttribute("tabindex", "0");
   name.setAttribute("aria-label", "View game card for " + gameName);
-  name.title = "Click to view this game's card";
+  if (note) name.title = note;
   name.addEventListener("click", function (event) {
     event.preventDefault();
     event.stopPropagation();
@@ -365,8 +366,8 @@ function gameNameFormatter(cell) {
   const indicator = document.createElement("span");
   indicator.className = "game-note-indicator";
   indicator.textContent = "i";
-  indicator.title = "This game has a note. Hover to read it.";
-  indicator.setAttribute("aria-label", "This game has a note. Hover to read it.");
+  indicator.title = note;
+  indicator.setAttribute("aria-label", "Game note: " + note);
 
   wrapper.append(name, indicator);
   return wrapper;
@@ -784,32 +785,6 @@ function clearColumnFilters() {
   updateFilteredCardsButton();
 }
 
-function getColumnHeaderMinWidth(title, index, isPhone) {
-  const fontSize = isPhone ? 12 : 13;
-  const hasHideButton = index !== 0 && "c" + index !== GEMSTATION_DATE_FIELD;
-  const headerTitle = String(title || "");
-  const bodyFont = window.getComputedStyle(document.body).fontFamily || "Arial, sans-serif";
-  const probe = document.createElement("span");
-  probe.textContent = headerTitle;
-  probe.style.position = "absolute";
-  probe.style.visibility = "hidden";
-  probe.style.whiteSpace = "nowrap";
-  probe.style.fontFamily = bodyFont;
-  probe.style.fontSize = fontSize + "px";
-  probe.style.fontWeight = "700";
-  document.body.appendChild(probe);
-  const measuredTitle = probe.getBoundingClientRect().width;
-  probe.remove();
-
-  const horizontalPadding = isPhone ? 14 : 16;
-  const sortControl = 16;
-  const hideControl = hasHideButton ? 18 : 0;
-  const controlGaps = hasHideButton ? 6 : 0;
-  const safetySpace = 10;
-  const minimum = isPhone ? 90 : 115;
-
-  return Math.ceil(Math.max(minimum, measuredTitle + horizontalPadding + sortControl + hideControl + controlGaps + safetySpace));
-}
 function normalizeResponse(payload) {
   if (!Array.isArray(payload.headers) || !Array.isArray(payload.rows)) {
     throw new Error("The endpoint response must contain headers and rows arrays.");
@@ -833,10 +808,6 @@ function normalizeResponse(payload) {
 
   const columns = payload.headers.map(function (header, index) {
     const normalizedHeader = cleanGameValue(header).replace(/[?]/g, "").replace(/\s+/g, " ").toLocaleLowerCase();
-    const columnHeaderWidth = Math.max(
-      index === 0 ? (isPhone ? 130 : 190) : (isPhone ? 90 : 115),
-      getColumnHeaderMinWidth(databaseHeaders[index], index, isPhone)
-    );
     const definition = {
       title: databaseHeaders[index],
       field: "c" + index,
@@ -848,10 +819,9 @@ function normalizeResponse(payload) {
       headerFilterLiveFilter: false,
       headerSort: true,
       sorter: "string",
-
-      width: columnHeaderWidth,
-      minWidth: columnHeaderWidth,
-
+      minWidth: index === 0
+        ? (isPhone ? 130 : 190)
+        : (isPhone ? 90 : 115),
       frozen: index === 0,
       hozAlign: index === 0 ? "left" : "center",
       headerHozAlign: index === 0 ? "left" : "center",
@@ -863,17 +833,6 @@ function normalizeResponse(payload) {
             ? function (cell) { return formatMultiplayerSummary(cell.getValue()); }
             : textFormatter)),
     };
-
-    if (index === 0) {
-      definition.tooltip = function (_event, cell) {
-        const note = String(cell.getRow().getData().note0 || "").trim();
-        if (!note) return false;
-        const tooltip = document.createElement("div");
-        tooltip.className = "game-note-tooltip-content";
-        tooltip.textContent = note;
-        return tooltip;
-      };
-    }
 
     if (index === 1) {
       definition.sorter = function (a, b, aRow, bRow) {
@@ -1534,40 +1493,6 @@ function appendAffiliateLinkCard(parent, row, store, offer) {
   parent.appendChild(linkCard);
 }
 
-const gameCardSteamCovers = new Map();
-
-function lookupGameCardSteamCover(steamUrl, title) {
-  const appId = steamUrl.match(/\/(?:app|games)\/(\d+)(?:[/?#]|$)/i)?.[1];
-  const name = cleanGameValue(title);
-  if (!appId && !name) return Promise.resolve([]);
-  const key = appId ? "app:" + appId : "title:" + name.toLowerCase();
-  if (gameCardSteamCovers.has(key)) return gameCardSteamCovers.get(key);
-
-  const request = new Promise(resolve => {
-    const callback = "rogueSteamCover_" + Array.from(crypto.getRandomValues(new Uint32Array(2)), number => number.toString(16)).join("");
-    const script = document.createElement("script");
-    const url = new URL(API_URL);
-    url.searchParams.set("rogueSteamCover", "1");
-    url.searchParams.set("callback", callback);
-    url.searchParams.set(appId ? "appId" : "title", appId || name);
-    const timeout = setTimeout(() => finish([]), 12000);
-    function finish(result) {
-      clearTimeout(timeout);
-      delete window[callback];
-      script.remove();
-      resolve(Array.isArray(result) ? result.filter(value => typeof value === "string" &&
-        /^https:\/\/[^/]+\.steamstatic\.com\//i.test(value)) : []);
-    }
-    window[callback] = finish;
-    script.onerror = () => finish([]);
-    script.onload = () => { if (window[callback]) finish([]); };
-    script.src = url.href;
-    document.head.appendChild(script);
-  });
-  gameCardSteamCovers.set(key, request);
-  return request;
-}
-
 function appendSurpriseLinks(parent, row) {
   const foundLinks = [1, 2].map(function (index) {
     const url = cleanGameValue(row["url" + index]);
@@ -1614,34 +1539,23 @@ function appendSurpriseLinks(parent, row) {
       thumbnailAnchor.setAttribute("aria-label", label + " thumbnail (opens in a new tab)");
       thumbnailAnchor.addEventListener("click", function () { trackSurpriseLinkClick(row, link, link.index); });
       const thumbnailCandidates = getSurpriseThumbnailCandidates(link);
-      if (link.kind === "steam" || thumbnailCandidates.length) {
+      if (thumbnailCandidates.length) {
         const image = document.createElement("img");
         image.alt = "";
         image.loading = "lazy";
-        const steamLogo = link.kind === "steam" ? thumbnailCandidates.pop() : null;
-        let candidateIndex = 0;
-        let checkedSteam = false;
-
-        async function tryNextThumbnail() {
-          if (!image.parentNode) return;
-          if (candidateIndex >= thumbnailCandidates.length && link.kind === "steam" && !checkedSteam) {
-            checkedSteam = true;
-            const covers = await lookupGameCardSteamCover(link.url, row.c0).catch(() => []);
-            if (!image.isConnected) return;
-            thumbnailCandidates.push(...covers.filter(url => !thumbnailCandidates.includes(url)));
-            if (steamLogo) thumbnailCandidates.push(steamLogo);
-          }
-          if (candidateIndex < thumbnailCandidates.length) {
-            image.src = thumbnailCandidates[candidateIndex++];
+        let thumbnailCandidateIndex = 0;
+        image.addEventListener("error", function () {
+          thumbnailCandidateIndex += 1;
+          if (thumbnailCandidateIndex < thumbnailCandidates.length) {
+            image.src = thumbnailCandidates[thumbnailCandidateIndex];
           } else {
             thumbnailAnchor.classList.add("thumbnail-unavailable");
+            image.remove();
             thumbnailAnchor.textContent = kindLabel;
           }
-        }
-
-        image.addEventListener("error", tryNextThumbnail);
+        });
         thumbnailAnchor.appendChild(image);
-        tryNextThumbnail();
+        image.src = thumbnailCandidates[0];
       } else {
         thumbnailAnchor.classList.add("thumbnail-unavailable");
         thumbnailAnchor.textContent = kindLabel;
@@ -2134,26 +2048,6 @@ function openSharedGameCardFromUrl() {
   renderSurpriseGame(row);
 }
 
-window.addEventListener("message", function (event) {
-  if (event.origin !== "https://www.keldricgaming.com" && event.origin !== "https://keldricgaming.com") return;
-  if (new URL(window.location.href).searchParams.get("embedCard") !== "1") return;
-  const data = event.data || {};
-  if (data.type !== "project-rogue-open-game" || !table || typeof data.gameName !== "string") return;
-  const key = data.gameName.normalize("NFKC").trim().toLocaleLowerCase();
-  const row = databaseRows.find(function (candidate) {
-    return favoriteKeyForGame(candidate) === key;
-  });
-  if (!row) {
-    window.parent.postMessage({ type: "project-rogue-card-error", gameName: data.gameName }, event.origin);
-    return;
-  }
-  try { loadSurpriseDefinitions(); } catch (_error) {}
-  cardBrowseMode = "list";
-  filteredCardRows = databaseRows.slice();
-  filteredCardIndex = filteredCardRows.indexOf(row);
-  renderSurpriseGame(row);
-});
-
 function restoreSharedView() {
   if (sharedViewRestored) return;
   sharedViewRestored = true;
@@ -2269,7 +2163,6 @@ function leaveGemstationMode() {
   updateFilteredCardsButton();
   const count = Number(countElement.textContent.replace(/[^0-9]/g, ""));
   setStatus("Loaded " + (Number.isFinite(count) ? count.toLocaleString() : databaseRows.length.toLocaleString()) + " games from the Master worksheet.", false);
-
 }
 
 function enterFreeGamesMode() {
@@ -2748,7 +2641,6 @@ async function startDatabase() {
     const shownCount = Number.isFinite(recordCount) ? recordCount : normalized.data.length;
     countElement.textContent = shownCount.toLocaleString() + " games";
     setStatus("Loaded " + shownCount.toLocaleString() + " games from the Master worksheet.", false);
-    if (new URL(window.location.href).searchParams.get("embedCard") === "1") window.parent.postMessage({ type: "project-rogue-card-ready" }, "*");
   } catch (error) {
     console.error("Keldric Gaming database error:", error);
     if (table) {
