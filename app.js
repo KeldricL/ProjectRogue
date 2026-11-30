@@ -1389,7 +1389,7 @@ function lookupSteamCover(steamUrl, title) {
   const key = appId ? "app:" + appId : "title:" + name.toLowerCase();
   if (steamCoverLookups.has(key)) return steamCoverLookups.get(key);
   const request = new Promise(function (resolve) {
-    const callback = "kgSteamCover_" + Array.from(crypto.getRandomValues(new Uint32Array(2)), function (n) { return n.toString(16); }).join("");
+    const callback = "rogueSteamCover_" + Array.from(crypto.getRandomValues(new Uint32Array(2)), function (n) { return n.toString(16); }).join("");
     const script = document.createElement("script");
     const url = new URL(API_URL);
     url.searchParams.set("rogueSteamCover", "1");
@@ -1541,7 +1541,10 @@ function appendSurpriseLinks(parent, row) {
   const order = { youtube: 0, steam: 1, website: 2, itch: 3 };
   foundLinks.sort(function (a, b) { return order[a.kind] - order[b.kind]; });
 
-  appendSurpriseSectionHeading(parent, "Links");
+  const linksHeading = document.createElement("h3");
+  linksHeading.className = "surprise-section-heading";
+  linksHeading.textContent = "Links";
+  parent.appendChild(linksHeading);
   const linkCards = document.createElement("div");
   linkCards.className = "surprise-link-cards";
   let noLinksMessage = null;
@@ -1623,7 +1626,12 @@ function appendSurpriseLinks(parent, row) {
 
   loadAffiliateCatalog().then(function (catalog) {
     const offers = catalog[normalizeAffiliateGameName(row.c0)];
-    if (!offers || (!offers.humble && !offers.gmg)) return;
+    if (!offers) return;
+    const hasDiscountLink = [offers.humble, offers.gmg].some(function (offer) {
+      return Boolean(offer && /^https?:\/\//i.test(offer.url || ""));
+    });
+    if (!hasDiscountLink) return;
+    linksHeading.textContent = "Links and Discounts";
     if (noLinksMessage) noLinksMessage.remove();
     if (!linkCards.isConnected) parent.appendChild(linkCards);
     appendAffiliateLinkCard(linkCards, row, "humble", offers.humble);
@@ -2721,4 +2729,5 @@ updateCompareButton();
 retryButton.addEventListener("click", startDatabase);
 
 startDatabase();
+
 

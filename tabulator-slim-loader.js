@@ -27,11 +27,12 @@ window.Tabulator = Tabulator;
 
 // Start the existing database application only after Tabulator is ready.
 const app = document.createElement("script");
-app.src = "app.js?v=20261129-calendar-steam-art-1";
+app.src = "app.js?v=20261129-calendar-steam-art-3";
 app.onerror = function () {
   const status = document.getElementById("status");
   if (status) status.textContent = "The database application could not load. Please reload the page.";
 };
 document.body.appendChild(app);
+
 
 
