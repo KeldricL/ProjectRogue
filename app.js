@@ -1380,40 +1380,6 @@ function getYoutubeVideoId(url) {
   }
 }
 
-const steamCoverLookups = new Map();
-
-function lookupSteamCover(steamUrl, title) {
-  const appId = (steamUrl || "").match(/\/(?:app|games)\/(\d+)(?:[/?#]|$)/i)?.[1];
-  const name = (title || "").trim();
-  if (!appId && !name) return Promise.resolve([]);
-  const key = appId ? "app:" + appId : "title:" + name.toLowerCase();
-  if (steamCoverLookups.has(key)) return steamCoverLookups.get(key);
-  const request = new Promise(function (resolve) {
-    const callback = "rogueSteamCover_" + Array.from(crypto.getRandomValues(new Uint32Array(2)), function (n) { return n.toString(16); }).join("");
-    const script = document.createElement("script");
-    const url = new URL(API_URL);
-    url.searchParams.set("rogueSteamCover", "1");
-    url.searchParams.set("callback", callback);
-    url.searchParams.set(appId ? "appId" : "title", appId || name);
-    function finish(result) {
-      window.clearTimeout(timer);
-      delete window[callback];
-      script.remove();
-      resolve(Array.isArray(result) ? result.filter(function (value) {
-        return typeof value === "string" && /^https:\/\/[^/]+\.steamstatic\.com\//i.test(value);
-      }) : []);
-    }
-    const timer = window.setTimeout(function () { finish([]); }, 12000);
-    window[callback] = finish;
-    script.onerror = function () { finish([]); };
-    script.onload = function () { if (window[callback]) finish([]); };
-    script.src = url.href;
-    document.head.appendChild(script);
-  });
-  steamCoverLookups.set(key, request);
-  return request;
-}
-
 function getSurpriseThumbnailCandidates(link) {
   const kind = getSurpriseLinkKind(link.url, link.label);
   const candidates = [];
@@ -1541,10 +1507,7 @@ function appendSurpriseLinks(parent, row) {
   const order = { youtube: 0, steam: 1, website: 2, itch: 3 };
   foundLinks.sort(function (a, b) { return order[a.kind] - order[b.kind]; });
 
-  const linksHeading = document.createElement("h3");
-  linksHeading.className = "surprise-section-heading";
-  linksHeading.textContent = "Links";
-  parent.appendChild(linksHeading);
+  appendSurpriseSectionHeading(parent, "Links");
   const linkCards = document.createElement("div");
   linkCards.className = "surprise-link-cards";
   let noLinksMessage = null;
@@ -1575,45 +1538,24 @@ function appendSurpriseLinks(parent, row) {
       thumbnailAnchor.className = "surprise-thumbnail-link";
       thumbnailAnchor.setAttribute("aria-label", label + " thumbnail (opens in a new tab)");
       thumbnailAnchor.addEventListener("click", function () { trackSurpriseLinkClick(row, link, link.index); });
-      const isSteamLink = link.kind === "steam";
-      const thumbnailCandidates = getSurpriseThumbnailCandidates(link).filter(function (url) {
-        return !isSteamLink || /steamstatic|akamai/i.test(url);
-      });
-      if (thumbnailCandidates.length || isSteamLink) {
+      const thumbnailCandidates = getSurpriseThumbnailCandidates(link);
+      if (thumbnailCandidates.length) {
         const image = document.createElement("img");
         image.alt = "";
         image.loading = "lazy";
         let thumbnailCandidateIndex = 0;
-        let steamCoverLookupStarted = false;
-        async function showNextThumbnail() {
-          if (!thumbnailAnchor.isConnected) return;
+        image.addEventListener("error", function () {
+          thumbnailCandidateIndex += 1;
           if (thumbnailCandidateIndex < thumbnailCandidates.length) {
-            image.src = thumbnailCandidates[thumbnailCandidateIndex++];
-            return;
+            image.src = thumbnailCandidates[thumbnailCandidateIndex];
+          } else {
+            thumbnailAnchor.classList.add("thumbnail-unavailable");
+            image.remove();
+            thumbnailAnchor.textContent = kindLabel;
           }
-          if (isSteamLink && !steamCoverLookupStarted) {
-            steamCoverLookupStarted = true;
-            const resolvedCovers = await lookupSteamCover(link.url, row.c0);
-            if (!thumbnailAnchor.isConnected) return;
-            resolvedCovers.forEach(function (url) {
-              if (!thumbnailCandidates.includes(url)) thumbnailCandidates.push(url);
-            });
-            if (thumbnailCandidateIndex < thumbnailCandidates.length) {
-              image.src = thumbnailCandidates[thumbnailCandidateIndex++];
-              return;
-            }
-          }
-          thumbnailAnchor.classList.add("thumbnail-unavailable");
-          image.remove();
-          thumbnailAnchor.textContent = kindLabel;
-        }
-        image.addEventListener("error", showNextThumbnail);
+        });
         thumbnailAnchor.appendChild(image);
-        if (thumbnailCandidates.length) {
-          image.src = thumbnailCandidates[thumbnailCandidateIndex++];
-        } else {
-          showNextThumbnail();
-        }
+        image.src = thumbnailCandidates[0];
       } else {
         thumbnailAnchor.classList.add("thumbnail-unavailable");
         thumbnailAnchor.textContent = kindLabel;
@@ -1626,12 +1568,7 @@ function appendSurpriseLinks(parent, row) {
 
   loadAffiliateCatalog().then(function (catalog) {
     const offers = catalog[normalizeAffiliateGameName(row.c0)];
-    if (!offers) return;
-    const hasDiscountLink = [offers.humble, offers.gmg].some(function (offer) {
-      return Boolean(offer && /^https?:\/\//i.test(offer.url || ""));
-    });
-    if (!hasDiscountLink) return;
-    linksHeading.textContent = "Links and Discounts";
+    if (!offers || (!offers.humble && !offers.gmg)) return;
     if (noLinksMessage) noLinksMessage.remove();
     if (!linkCards.isConnected) parent.appendChild(linkCards);
     appendAffiliateLinkCard(linkCards, row, "humble", offers.humble);
@@ -1896,6 +1833,46 @@ function openGameCard(row) {
   } catch (error) {
     console.error("Game card could not open:", error);
     setStatus("The game card could not open. Please try again.", true);
+  }
+}
+
+const IS_GAME_CARD_EMBED = new URL(window.location.href).searchParams.get("embedCard") === "1";
+const GAME_CARD_PARENT_ORIGINS = new Set([
+  "https://www.keldricgaming.com",
+  "https://keldricgaming.com",
+]);
+let pendingEmbeddedGameName = "";
+
+function openEmbeddedGameCard(gameName) {
+  const key = String(gameName || "").normalize("NFKC").trim().toLocaleLowerCase();
+  const row = databaseRows.find(function (candidate) {
+    return favoriteKeyForGame(candidate) === key;
+  });
+  if (!row) {
+    window.parent.postMessage({ type: "project-rogue-card-error", gameName: gameName }, "*");
+    return;
+  }
+  openGameCard(row);
+}
+
+window.addEventListener("message", function (event) {
+  if (!IS_GAME_CARD_EMBED || !GAME_CARD_PARENT_ORIGINS.has(event.origin)) return;
+  const data = event.data || {};
+  if (data.type !== "project-rogue-open-game" || typeof data.gameName !== "string") return;
+  if (!table) {
+    pendingEmbeddedGameName = data.gameName;
+    return;
+  }
+  openEmbeddedGameCard(data.gameName);
+});
+
+function announceEmbeddedGameCardReady() {
+  if (!IS_GAME_CARD_EMBED) return;
+  window.parent.postMessage({ type: "project-rogue-card-ready" }, "*");
+  if (pendingEmbeddedGameName) {
+    const gameName = pendingEmbeddedGameName;
+    pendingEmbeddedGameName = "";
+    openEmbeddedGameCard(gameName);
   }
 }
 
@@ -2704,6 +2681,7 @@ async function startDatabase() {
     const shownCount = Number.isFinite(recordCount) ? recordCount : normalized.data.length;
     countElement.textContent = shownCount.toLocaleString() + " games";
     setStatus("Loaded " + shownCount.toLocaleString() + " games from the Master worksheet.", false);
+    announceEmbeddedGameCardReady();
   } catch (error) {
     console.error("Keldric Gaming database error:", error);
     if (table) {
@@ -2729,5 +2707,3 @@ updateCompareButton();
 retryButton.addEventListener("click", startDatabase);
 
 startDatabase();
-
-
