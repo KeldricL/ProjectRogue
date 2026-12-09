@@ -1231,13 +1231,40 @@ function appendSurpriseSectionHeading(parent, headingText) {
   parent.appendChild(heading);
 }
 
-function appendSurpriseFact(parent, fieldIndex, value) {
+function getUpcomingOnePointZero(row, headers, today) {
+  const statusIndex = headers.findIndex(header => /^1\s*\.\s*0\s+release(?:d)?(?:\s+status)?\s*\??$/i.test(header.trim()));
+  const dateIndex = headers.findIndex(header => /^date\s*\??$/i.test(header.trim()));
+  if (statusIndex < 0 || dateIndex < 0 || cleanGameValue(row["c" + statusIndex]).toLowerCase() !== "early access") return "";
+  const text = cleanGameValue(row["c" + dateIndex]);
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+  const named = /^([A-Za-z]+) (\d{1,2}),? (\d{4})$/.exec(text);
+  const months = "january february march april may june july august september october november december".split(" ");
+  const month = named ? months.findIndex(value => [value, value.slice(0, 3)].includes(named[1].toLowerCase())) + 1 : 0;
+  const parts = iso ? [+iso[1], +iso[2], +iso[3]] : us ? [+us[3], +us[1], +us[2]] : month ? [+named[3], month, +named[2]] : [];
+  if (!parts.length) return "";
+  const [year, monthNumber, day] = parts;
+  const date = new Date(Date.UTC(year, monthNumber - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== monthNumber - 1 || date.getUTCDate() !== day) return "";
+  const scheduled = date.toISOString().slice(0, 10);
+  return scheduled >= today ? scheduled : "";
+}
+
+function projectRogueEasternDay() {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(({type, value}) => [type, value]));
+  return values.year + "-" + values.month + "-" + values.day;
+}
+
+function appendSurpriseFact(parent, fieldIndex, value, labelOverride) {
   if (!isMeaningfulGameValue(value)) return;
   const fact = document.createElement("div");
   fact.className = "surprise-primary-fact";
   const label = document.createElement("span");
   label.className = "surprise-field-label";
-  label.textContent = databaseHeaders[fieldIndex] || "Column " + (fieldIndex + 1);
+  label.textContent = labelOverride || databaseHeaders[fieldIndex] || "Column " + (fieldIndex + 1);
   const answer = document.createElement("span");
   answer.className = "surprise-field-value";
   answer.textContent = cleanGameValue(value);
@@ -1587,7 +1614,9 @@ function populateGameCardContent(parts, row) {
   parts.links.replaceChildren();
 
   [3, 4, 5].forEach(function (index) {
-    appendSurpriseFact(parts.primary, index, row["c" + index]);
+    const upcomingLabel = /^date\s*\??$/i.test(databaseHeaders[index] || "") &&
+      getUpcomingOnePointZero(row, databaseHeaders, projectRogueEasternDay()) ? "Upcoming 1.0" : "";
+    appendSurpriseFact(parts.primary, index, row["c" + index], upcomingLabel);
   });
 
   const cardFields = findSurpriseCardFields();
