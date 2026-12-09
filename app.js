@@ -9,19 +9,7 @@ const GEMSTATION_DATE_FIELD = "c48"; // AW, zero-based column index
 const FREE_TO_PLAY_FIELD = "c42"; // AQ, zero-based column index
 const STEAM_DECK_STATUS_FIELD = "c43"; // AR, zero-based column index
 const RELEASE_TYPE_FIELDS = ["c6", "c7", "c8"];
-const RELEASE_TYPE_OPTIONS = [
-  "Action",
-  "Auto-Battler",
-  "Bullet Heaven",
-  "Bullet Hell",
-  "Deckbuilder",
-  "RTS",
-  "Shooter",
-  "Simulator",
-  "Skill",
-  "Tower Defense",
-  "Traditional",
-];
+const RELEASE_TYPE_OPTIONS = ["Action", "Auto-Battler", "Bullet Heaven", "Bullet Hell", "Deckbuilder", "RTS", "Shooter", "Simulator", "Skill", "Tower Defense", "Traditional"];
 const RELEASE_DATE_NEWEST_SORT_FIELD = "_releaseDateNewestSort";
 const RELEASE_DATE_OLDEST_SORT_FIELD = "_releaseDateOldestSort";
 const FAVORITES_STORAGE_KEY = "keldric-gaming-want-to-play-v1";
@@ -890,20 +878,8 @@ function normalizeResponse(payload) {
     return definition;
   });
 
-  // Hidden numeric keys let the new release/type controls sort dates reliably
-  // without changing the existing visible Date column or its normal sorting.
-  columns.push({
-    title: "",
-    field: RELEASE_DATE_NEWEST_SORT_FIELD,
-    visible: false,
-    headerSort: false,
-    sorter: "number",
-  }, {
-    title: "",
-    field: RELEASE_DATE_OLDEST_SORT_FIELD,
-    visible: false,
-    headerSort: false,
-    sorter: "number",
+  columns.push({ title: "", field: RELEASE_DATE_NEWEST_SORT_FIELD, visible: false, headerSort: false, sorter: "number" }, {
+    title: "", field: RELEASE_DATE_OLDEST_SORT_FIELD, visible: false, headerSort: false, sorter: "number"
   });
 
   const data = payload.rows.filter(Array.isArray).map(function (row) {
@@ -977,14 +953,8 @@ function cleanGameValue(value) {
 function parseReleaseDateSortTimestamp(value) {
   const text = cleanGameValue(value);
   if (!text) return NaN;
-
   const quarter = text.match(/^Q([1-4])\s+(\d{4})$/i);
-  if (quarter) {
-    const year = Number(quarter[2]);
-    const quarterIndex = Number(quarter[1]) - 1;
-    return new Date(year, quarterIndex * 3 + 1, 15).getTime();
-  }
-
+  if (quarter) return new Date(Number(quarter[2]), (Number(quarter[1]) - 1) * 3 + 1, 15).getTime();
   if (/^\d{4}$/.test(text)) return new Date(Number(text), 0, 1).getTime();
   const timestamp = Date.parse(text);
   return Number.isFinite(timestamp) ? timestamp : NaN;
@@ -1289,13 +1259,40 @@ function appendSurpriseSectionHeading(parent, headingText) {
   parent.appendChild(heading);
 }
 
-function appendSurpriseFact(parent, fieldIndex, value) {
+function getUpcomingOnePointZero(row, headers, today) {
+  const statusIndex = headers.findIndex(header => /^1\s*\.\s*0\s+release(?:d)?(?:\s+status)?\s*\??$/i.test(header.trim()));
+  const dateIndex = headers.findIndex(header => /^date\s*\??$/i.test(header.trim()));
+  if (statusIndex < 0 || dateIndex < 0 || cleanGameValue(row["c" + statusIndex]).toLowerCase() !== "early access") return "";
+  const text = cleanGameValue(row["c" + dateIndex]);
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+  const named = /^([A-Za-z]+) (\d{1,2}),? (\d{4})$/.exec(text);
+  const months = "january february march april may june july august september october november december".split(" ");
+  const month = named ? months.findIndex(value => [value, value.slice(0, 3)].includes(named[1].toLowerCase())) + 1 : 0;
+  const parts = iso ? [+iso[1], +iso[2], +iso[3]] : us ? [+us[3], +us[1], +us[2]] : month ? [+named[3], month, +named[2]] : [];
+  if (!parts.length) return "";
+  const [year, monthNumber, day] = parts;
+  const date = new Date(Date.UTC(year, monthNumber - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== monthNumber - 1 || date.getUTCDate() !== day) return "";
+  const scheduled = date.toISOString().slice(0, 10);
+  return scheduled >= today ? scheduled : "";
+}
+
+function projectRogueEasternDay() {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(({type, value}) => [type, value]));
+  return values.year + "-" + values.month + "-" + values.day;
+}
+
+function appendSurpriseFact(parent, fieldIndex, value, labelOverride) {
   if (!isMeaningfulGameValue(value)) return;
   const fact = document.createElement("div");
   fact.className = "surprise-primary-fact";
   const label = document.createElement("span");
   label.className = "surprise-field-label";
-  label.textContent = databaseHeaders[fieldIndex] || "Column " + (fieldIndex + 1);
+  label.textContent = labelOverride || databaseHeaders[fieldIndex] || "Column " + (fieldIndex + 1);
   const answer = document.createElement("span");
   answer.className = "surprise-field-value";
   answer.textContent = cleanGameValue(value);
@@ -1645,7 +1642,9 @@ function populateGameCardContent(parts, row) {
   parts.links.replaceChildren();
 
   [3, 4, 5].forEach(function (index) {
-    appendSurpriseFact(parts.primary, index, row["c" + index]);
+    const upcomingLabel = /^date\s*\??$/i.test(databaseHeaders[index] || "") &&
+      getUpcomingOnePointZero(row, databaseHeaders, projectRogueEasternDay()) ? "Upcoming 1.0" : "";
+    appendSurpriseFact(parts.primary, index, row["c" + index], upcomingLabel);
   });
 
   const cardFields = findSurpriseCardFields();
@@ -2008,7 +2007,6 @@ function restoreReleaseTypeSorters() {
 function applyReleaseTypeControls() {
   if (!table) return;
   releaseTypeFilterValue = releaseTypeSelect ? releaseTypeSelect.value : "";
-
   if (releaseTypeFilterValue) {
     if (releaseTypeSortersBefore === null) releaseTypeSortersBefore = currentTableSorters();
     const isNewest = !releaseOrderSelect || releaseOrderSelect.value !== "oldest";
@@ -2016,7 +2014,6 @@ function applyReleaseTypeControls() {
   } else {
     restoreReleaseTypeSorters();
   }
-
   applyGlobalSearch();
 }
 
@@ -2026,10 +2023,9 @@ function globalSearchFilter(rowData) {
   if (wantToPlayModeActive && !favoriteGameKeys.has(favoriteKeyForGame(rowData))) return false;
   if (releaseTypeFilterValue) {
     const expectedType = releaseTypeFilterValue.replace(/^\*/, "").trim().toLocaleLowerCase();
-    const matchesType = RELEASE_TYPE_FIELDS.some(function (field) {
+    if (!RELEASE_TYPE_FIELDS.some(function (field) {
       return String(rowData[field] || "").trim().replace(/^\*/, "").toLocaleLowerCase() === expectedType;
-    });
-    if (!matchesType) return false;
+    })) return false;
   }
   const query = searchElement.value.trim().toLocaleLowerCase();
   if (!query) return true;
@@ -2104,6 +2100,8 @@ function createSharedViewState() {
     q: searchElement.value,
     mode: freeGamesModeActive ? "free" : (steamDeckVerifiedModeActive ? "verified" : ""),
     filters: filters,
+    releaseType: releaseTypeFilterValue,
+    releaseOrder: releaseOrderSelect ? releaseOrderSelect.value : "newest",
   };
 }
 
@@ -2231,6 +2229,15 @@ function restoreSharedView() {
       comparisonFilterSelect.value = match ? match.abbreviation : "";
     }
   });
+  if (releaseTypeSelect) {
+    const sharedType = RELEASE_TYPE_OPTIONS.find(function (type) {
+      return type.toLocaleLowerCase() === String(sharedView.releaseType || "").replace(/^\*/, "").trim().toLocaleLowerCase();
+    });
+    releaseTypeSelect.value = sharedType || "";
+    releaseTypeFilterValue = releaseTypeSelect.value;
+  }
+  if (releaseOrderSelect) releaseOrderSelect.value = sharedView.releaseOrder === "oldest" ? "oldest" : "newest";
+  if (releaseTypeFilterValue) applyReleaseTypeControls();
   updateDuplicateFilterWarning();
   updateFilteredCardsButton();
 }
@@ -2290,7 +2297,7 @@ function leaveGemstationMode() {
   table.clearSort();
   table.getColumns().forEach(function (column) {
     const field = column.getField();
-    if (field === "c0" || (field !== GEMSTATION_DATE_FIELD && !hiddenColumnFields.has(field))) column.show();
+    if (field === "c0" || (field !== GEMSTATION_DATE_FIELD && field !== RELEASE_DATE_NEWEST_SORT_FIELD && field !== RELEASE_DATE_OLDEST_SORT_FIELD && !hiddenColumnFields.has(field))) column.show();
     else column.hide();
   });
   if (columnPickerToggleButton) columnPickerToggleButton.disabled = false;
@@ -2498,10 +2505,7 @@ function addColumnPicker(columns) {
   releaseOrder.id = "release-order-filter";
   releaseOrder.className = "release-type-filter-select";
   releaseOrder.setAttribute("aria-label", "Choose newest or oldest releases");
-  [
-    { value: "newest", label: "Newest" },
-    { value: "oldest", label: "Oldest" },
-  ].forEach(function (option) {
+  [{ value: "newest", label: "Newest" }, { value: "oldest", label: "Oldest" }].forEach(function (option) {
     const item = document.createElement("option");
     item.value = option.value;
     item.textContent = option.label;
@@ -2678,7 +2682,7 @@ function addColumnPicker(columns) {
   showAllButton.addEventListener("click", function () {
     hiddenColumnFields.clear();
     columns.forEach(function (definition) {
-      if (definition.field !== "c0" && definition.field !== GEMSTATION_DATE_FIELD) table.showColumn(definition.field);
+      if (definition.field !== "c0" && definition.field !== GEMSTATION_DATE_FIELD && definition.field !== RELEASE_DATE_NEWEST_SORT_FIELD && definition.field !== RELEASE_DATE_OLDEST_SORT_FIELD) table.showColumn(definition.field);
     });
     saveHiddenColumns();
     syncCheckboxes();
@@ -2849,3 +2853,4 @@ updateCompareButton();
 retryButton.addEventListener("click", startDatabase);
 
 startDatabase();
+
