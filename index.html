@@ -6,11 +6,6 @@
   <meta name="description" content="Search and explore the Keldric Gaming game database.">
   <title>Keldric Gaming Database</title>
   <script>
-    if (new URLSearchParams(window.location.search).get("embedCard") === "1") {
-      document.documentElement.classList.add("game-card-embed");
-    }
-  </script>
-  <script>
     window.dataLayer = window.dataLayer || [];
     function gtag(){dataLayer.push(arguments);}
     gtag('js', new Date());
@@ -21,30 +16,10 @@
     });
   </script>
   <link rel="stylesheet" href="https://unpkg.com/tabulator-tables@6.5.0/dist/css/tabulator.min.css">
-  <link rel="stylesheet" href="styles.css?v=20261118-restored-header-widths-2">
-  <style>
-    html.game-card-embed, html.game-card-embed body { width:100%; height:100%; min-width:0; margin:0; overflow:hidden !important; background:transparent !important; }
-    html.game-card-embed body > .page-shell { display:none !important; }
-    html.game-card-embed .surprise-dialog::backdrop { background:transparent !important; backdrop-filter:none !important; }
-  </style>
-  <script>
-    if (new URLSearchParams(window.location.search).get("embedCard") === "1") {
-      document.addEventListener("close", function (event) {
-        if (event.target && event.target.matches("dialog.surprise-dialog")) {
-          window.parent.postMessage({type:"project-rogue-card-close"}, "*");
-        }
-      }, true);
-    }
-  </script>
-  <style>
-    html body .header-button-row.steam-deck-verified-row button#rogue-calendar-launch {
-      border-radius: 7px !important;
-    }
-  </style>
+  <link rel="stylesheet" href="styles.css?v=20261209-release-type-filter-1">
 </head>
 <body>
   <main class="page-shell">
-    <button id="fullscreen-toggle" class="fullscreen-corner-button" type="button" aria-pressed="false">Full screen</button>
     <header class="page-header">
       <div>
         <p class="eyebrow">Keldric Gaming</p>
@@ -56,21 +31,12 @@
         <label class="search-label" for="global-search">Search all columns</label>
         <input id="global-search" type="search" placeholder="Type to search…" autocomplete="off">
         <button id="clear-filters" type="button">Clear filters</button>
+        <button id="fullscreen-toggle" type="button" aria-pressed="false">Full screen</button>
       </div>
     </header>
 
     <div class="database-status-row">
-      <button id="view-filtered-cards" class="view-filtered-cards" type="button" hidden>View these game cards</button>
-      <button id="share-filtered-view" class="share-filtered-view" type="button" hidden>Copy link to these filters</button>
-      <button id="compare-selected-games" class="compare-selected-games" type="button" hidden disabled>Compare selected (0/3)</button>
-      <button id="clear-compare-selection" class="clear-compare-selection" type="button" hidden>Clear comparison</button>
-      <button id="want-to-play-filter" class="want-to-play-filter" type="button" aria-pressed="false" hidden>Want to play (0)</button>
-      <label id="share-link-fallback" class="share-link-fallback" hidden>
-        <span>Copy this link:</span>
-        <input id="share-link-text" type="text" readonly aria-label="Share link for the current filters">
-      </label>
       <div id="status" class="status" role="status" aria-live="polite">Loading game database…</div>
-      <div id="duplicate-filter-warning" class="duplicate-filter-warning" role="alert" hidden></div>
       <button id="retry-database" class="retry-button" type="button" hidden>Reload database</button>
     </div>
     <section class="table-frame" aria-label="Game database table">
@@ -82,17 +48,9 @@
     </footer>
   </main>
 
-  <script defer src="database-release-calendar.js?v=20261208-upcoming-1-0"></script>
-  <script type="module" src="tabulator-slim-loader.js?v=20261208-upcoming-1-0"></script>
+  <script src="https://unpkg.com/tabulator-tables@6.5.0/dist/js/tabulator.min.js"></script>
+  <script src="app.js?v=20261209-release-type-filter-1"></script>
 </body>
 </html>
-
-
-
-
-
-
-
-
 
 

@@ -8,6 +8,22 @@ const GEMSTATION_TRIGGER = "##gemstation";
 const GEMSTATION_DATE_FIELD = "c48"; // AW, zero-based column index
 const FREE_TO_PLAY_FIELD = "c42"; // AQ, zero-based column index
 const STEAM_DECK_STATUS_FIELD = "c43"; // AR, zero-based column index
+const RELEASE_TYPE_FIELDS = ["c6", "c7", "c8"];
+const RELEASE_TYPE_OPTIONS = [
+  "Action",
+  "Auto-Battler",
+  "Bullet Heaven",
+  "Bullet Hell",
+  "Deckbuilder",
+  "RTS",
+  "Shooter",
+  "Simulator",
+  "Skill",
+  "Tower Defense",
+  "Traditional",
+];
+const RELEASE_DATE_NEWEST_SORT_FIELD = "_releaseDateNewestSort";
+const RELEASE_DATE_OLDEST_SORT_FIELD = "_releaseDateOldestSort";
 const FAVORITES_STORAGE_KEY = "keldric-gaming-want-to-play-v1";
 const GEMSTATION_VISIBLE_FIELDS = new Set(["c0", "c2", "c3", "c4", "c6", "c42", "c43", GEMSTATION_DATE_FIELD]);
 const UNORDERED_FILTER_GROUPS = [
@@ -54,6 +70,8 @@ let gemstationModeActive = false;
 let freeGamesModeActive = false;
 let steamDeckVerifiedModeActive = false;
 let wantToPlayModeActive = false;
+let releaseTypeFilterValue = "";
+let releaseTypeSortersBefore = null;
 let favoriteGameKeys = loadFavoriteGameKeys();
 let selectedCompareRows = [];
 let columnPickerToggleButton = null;
@@ -66,6 +84,8 @@ let clearCompareButton = document.getElementById("clear-compare-selection");
 let wantToPlayFilterButton = document.getElementById("want-to-play-filter");
 let freeGamesButton = null;
 let steamDeckVerifiedButton = null;
+let releaseOrderSelect = null;
+let releaseTypeSelect = null;
 let surpriseDialogParts = null;
 let cardBrowseMode = "surprise";
 let filteredCardRows = [];
@@ -870,6 +890,22 @@ function normalizeResponse(payload) {
     return definition;
   });
 
+  // Hidden numeric keys let the new release/type controls sort dates reliably
+  // without changing the existing visible Date column or its normal sorting.
+  columns.push({
+    title: "",
+    field: RELEASE_DATE_NEWEST_SORT_FIELD,
+    visible: false,
+    headerSort: false,
+    sorter: "number",
+  }, {
+    title: "",
+    field: RELEASE_DATE_OLDEST_SORT_FIELD,
+    visible: false,
+    headerSort: false,
+    sorter: "number",
+  });
+
   const data = payload.rows.filter(Array.isArray).map(function (row) {
     const record = {};
     payload.headers.forEach(function (_header, index) {
@@ -883,6 +919,12 @@ function normalizeResponse(payload) {
       return String(record[field] || "").toLocaleLowerCase();
     }).join("\u0000");
     return record;
+  });
+
+  data.forEach(function (record) {
+    const timestamp = parseReleaseDateSortTimestamp(record.c4);
+    record[RELEASE_DATE_NEWEST_SORT_FIELD] = Number.isFinite(timestamp) ? timestamp : -1;
+    record[RELEASE_DATE_OLDEST_SORT_FIELD] = Number.isFinite(timestamp) ? timestamp : Number.MAX_SAFE_INTEGER;
   });
 
   // Establish the default order before Tabulator initializes. This avoids
@@ -930,6 +972,22 @@ function formatMultiplayerSummary(value) {
 
 function cleanGameValue(value) {
   return String(value == null ? "" : value).trim();
+}
+
+function parseReleaseDateSortTimestamp(value) {
+  const text = cleanGameValue(value);
+  if (!text) return NaN;
+
+  const quarter = text.match(/^Q([1-4])\s+(\d{4})$/i);
+  if (quarter) {
+    const year = Number(quarter[2]);
+    const quarterIndex = Number(quarter[1]) - 1;
+    return new Date(year, quarterIndex * 3 + 1, 15).getTime();
+  }
+
+  if (/^\d{4}$/.test(text)) return new Date(Number(text), 0, 1).getTime();
+  const timestamp = Date.parse(text);
+  return Number.isFinite(timestamp) ? timestamp : NaN;
 }
 
 function isMeaningfulGameValue(value) {
@@ -1231,40 +1289,13 @@ function appendSurpriseSectionHeading(parent, headingText) {
   parent.appendChild(heading);
 }
 
-function getUpcomingOnePointZero(row, headers, today) {
-  const statusIndex = headers.findIndex(header => /^1\s*\.\s*0\s+release(?:d)?(?:\s+status)?\s*\??$/i.test(header.trim()));
-  const dateIndex = headers.findIndex(header => /^date\s*\??$/i.test(header.trim()));
-  if (statusIndex < 0 || dateIndex < 0 || cleanGameValue(row["c" + statusIndex]).toLowerCase() !== "early access") return "";
-  const text = cleanGameValue(row["c" + dateIndex]);
-  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
-  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
-  const named = /^([A-Za-z]+) (\d{1,2}),? (\d{4})$/.exec(text);
-  const months = "january february march april may june july august september october november december".split(" ");
-  const month = named ? months.findIndex(value => [value, value.slice(0, 3)].includes(named[1].toLowerCase())) + 1 : 0;
-  const parts = iso ? [+iso[1], +iso[2], +iso[3]] : us ? [+us[3], +us[1], +us[2]] : month ? [+named[3], month, +named[2]] : [];
-  if (!parts.length) return "";
-  const [year, monthNumber, day] = parts;
-  const date = new Date(Date.UTC(year, monthNumber - 1, day));
-  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== monthNumber - 1 || date.getUTCDate() !== day) return "";
-  const scheduled = date.toISOString().slice(0, 10);
-  return scheduled >= today ? scheduled : "";
-}
-
-function projectRogueEasternDay() {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit"
-  }).formatToParts(new Date());
-  const values = Object.fromEntries(parts.map(({type, value}) => [type, value]));
-  return values.year + "-" + values.month + "-" + values.day;
-}
-
-function appendSurpriseFact(parent, fieldIndex, value, labelOverride) {
+function appendSurpriseFact(parent, fieldIndex, value) {
   if (!isMeaningfulGameValue(value)) return;
   const fact = document.createElement("div");
   fact.className = "surprise-primary-fact";
   const label = document.createElement("span");
   label.className = "surprise-field-label";
-  label.textContent = labelOverride || databaseHeaders[fieldIndex] || "Column " + (fieldIndex + 1);
+  label.textContent = databaseHeaders[fieldIndex] || "Column " + (fieldIndex + 1);
   const answer = document.createElement("span");
   answer.className = "surprise-field-value";
   answer.textContent = cleanGameValue(value);
@@ -1614,9 +1645,7 @@ function populateGameCardContent(parts, row) {
   parts.links.replaceChildren();
 
   [3, 4, 5].forEach(function (index) {
-    const upcomingLabel = /^date\s*\??$/i.test(databaseHeaders[index] || "") &&
-      getUpcomingOnePointZero(row, databaseHeaders, projectRogueEasternDay()) ? "Upcoming 1.0" : "";
-    appendSurpriseFact(parts.primary, index, row["c" + index], upcomingLabel);
+    appendSurpriseFact(parts.primary, index, row["c" + index]);
   });
 
   const cardFields = findSurpriseCardFields();
@@ -1959,10 +1988,49 @@ function moveSurpriseHistory(direction) {
   renderSurpriseGame(nextRow);
 }
 
+function currentTableSorters() {
+  if (!table || typeof table.getSorters !== "function") return [];
+  return table.getSorters().map(function (sorter) {
+    const column = sorter.column;
+    const field = sorter.field || (column && typeof column.getField === "function" ? column.getField() : "");
+    return field ? { column: field, dir: sorter.dir } : null;
+  }).filter(Boolean);
+}
+
+function restoreReleaseTypeSorters() {
+  if (!table || releaseTypeSortersBefore === null) return;
+  const previousSorters = releaseTypeSortersBefore;
+  releaseTypeSortersBefore = null;
+  if (previousSorters.length) table.setSort(previousSorters);
+  else table.clearSort();
+}
+
+function applyReleaseTypeControls() {
+  if (!table) return;
+  releaseTypeFilterValue = releaseTypeSelect ? releaseTypeSelect.value : "";
+
+  if (releaseTypeFilterValue) {
+    if (releaseTypeSortersBefore === null) releaseTypeSortersBefore = currentTableSorters();
+    const isNewest = !releaseOrderSelect || releaseOrderSelect.value !== "oldest";
+    table.setSort(isNewest ? RELEASE_DATE_NEWEST_SORT_FIELD : RELEASE_DATE_OLDEST_SORT_FIELD, isNewest ? "desc" : "asc");
+  } else {
+    restoreReleaseTypeSorters();
+  }
+
+  applyGlobalSearch();
+}
+
 function globalSearchFilter(rowData) {
   if (freeGamesModeActive && String(rowData[FREE_TO_PLAY_FIELD] || "").trim().toLocaleUpperCase() !== "Y") return false;
   if (steamDeckVerifiedModeActive && String(rowData[STEAM_DECK_STATUS_FIELD] || "").trim().toLocaleLowerCase() !== "verified") return false;
   if (wantToPlayModeActive && !favoriteGameKeys.has(favoriteKeyForGame(rowData))) return false;
+  if (releaseTypeFilterValue) {
+    const expectedType = releaseTypeFilterValue.replace(/^\*/, "").trim().toLocaleLowerCase();
+    const matchesType = RELEASE_TYPE_FIELDS.some(function (field) {
+      return String(rowData[field] || "").trim().replace(/^\*/, "").toLocaleLowerCase() === expectedType;
+    });
+    if (!matchesType) return false;
+  }
   const query = searchElement.value.trim().toLocaleLowerCase();
   if (!query) return true;
 
@@ -1987,7 +2055,7 @@ function applyGlobalSearch() {
   }
   if (gemstationModeActive) leaveGemstationMode();
 
-  if (freeGamesModeActive || steamDeckVerifiedModeActive || wantToPlayModeActive || searchElement.value.trim() !== "") {
+  if (freeGamesModeActive || steamDeckVerifiedModeActive || wantToPlayModeActive || releaseTypeFilterValue || searchElement.value.trim() !== "") {
     table.setFilter(globalSearchFilter);
   } else {
     table.clearFilter(); // Keeps the individual column header filters.
@@ -1996,7 +2064,7 @@ function applyGlobalSearch() {
 }
 
 function hasActiveUserFilters() {
-  if (gemstationModeActive || freeGamesModeActive || steamDeckVerifiedModeActive || wantToPlayModeActive || searchElement.value.trim()) return true;
+  if (gemstationModeActive || freeGamesModeActive || steamDeckVerifiedModeActive || wantToPlayModeActive || releaseTypeFilterValue || searchElement.value.trim()) return true;
   return Array.from(columnFilterStates.values()).some(function (state) {
     return Boolean(
       String(state.query || "").trim() ||
@@ -2184,6 +2252,9 @@ function enterGemstationMode() {
   }
 
   gemstationModeActive = true;
+  releaseTypeFilterValue = "";
+  if (releaseTypeSelect) releaseTypeSelect.value = "";
+  restoreReleaseTypeSorters();
   freeGamesModeActive = false;
   steamDeckVerifiedModeActive = false;
   wantToPlayModeActive = false;
@@ -2227,7 +2298,7 @@ function leaveGemstationMode() {
   syncColumnPickerCheckboxes();
 
   const query = searchElement.value.trim();
-  if (query || freeGamesModeActive || steamDeckVerifiedModeActive || wantToPlayModeActive) table.setFilter(globalSearchFilter);
+  if (query || freeGamesModeActive || steamDeckVerifiedModeActive || wantToPlayModeActive || releaseTypeFilterValue) table.setFilter(globalSearchFilter);
   else table.clearFilter();
   updateFilteredCardsButton();
   const count = Number(countElement.textContent.replace(/[^0-9]/g, ""));
@@ -2376,7 +2447,9 @@ function addColumnPicker(columns) {
   surpriseControlsRow.className = "header-button-row surprise-controls-row";
   const steamDeckVerifiedRow = document.createElement("div");
   steamDeckVerifiedRow.className = "header-button-row steam-deck-verified-row";
-  headerActions.append(actionRow, surpriseControlsRow, steamDeckVerifiedRow);
+  const releaseTypeFilterRow = document.createElement("div");
+  releaseTypeFilterRow.className = "header-button-row release-type-filter-row";
+  headerActions.append(actionRow, surpriseControlsRow, steamDeckVerifiedRow, releaseTypeFilterRow);
 
   const toggleButton = document.createElement("button");
   toggleButton.id = "column-picker-toggle";
@@ -2420,6 +2493,41 @@ function addColumnPicker(columns) {
   steamDeckVerified.setAttribute("aria-pressed", "false");
   steamDeckVerified.addEventListener("click", enterSteamDeckVerifiedMode);
   steamDeckVerifiedButton = steamDeckVerified;
+
+  const releaseOrder = document.createElement("select");
+  releaseOrder.id = "release-order-filter";
+  releaseOrder.className = "release-type-filter-select";
+  releaseOrder.setAttribute("aria-label", "Choose newest or oldest releases");
+  [
+    { value: "newest", label: "Newest" },
+    { value: "oldest", label: "Oldest" },
+  ].forEach(function (option) {
+    const item = document.createElement("option");
+    item.value = option.value;
+    item.textContent = option.label;
+    releaseOrder.appendChild(item);
+  });
+  releaseOrder.value = "newest";
+  releaseOrderSelect = releaseOrder;
+
+  const releaseType = document.createElement("select");
+  releaseType.id = "release-game-type-filter";
+  releaseType.className = "release-type-filter-select";
+  releaseType.setAttribute("aria-label", "Choose a starred game type");
+  const releaseTypePlaceholder = document.createElement("option");
+  releaseTypePlaceholder.value = "";
+  releaseTypePlaceholder.textContent = "Choose game type…";
+  releaseType.appendChild(releaseTypePlaceholder);
+  RELEASE_TYPE_OPTIONS.forEach(function (type) {
+    const option = document.createElement("option");
+    option.value = type;
+    option.textContent = type;
+    releaseType.appendChild(option);
+  });
+  releaseTypeSelect = releaseType;
+  releaseTypeFilterRow.append(releaseOrder, releaseType);
+  releaseOrder.addEventListener("change", applyReleaseTypeControls);
+  releaseType.addEventListener("change", applyReleaseTypeControls);
 
   if (!filteredCardsButton) filteredCardsButton = document.getElementById("view-filtered-cards");
   if (filteredCardsButton && filteredCardsButton.dataset.clickBound !== "true") {
@@ -2513,6 +2621,7 @@ function addColumnPicker(columns) {
 
   columns.forEach(function (definition) {
     const field = definition.field;
+    if (field === RELEASE_DATE_NEWEST_SORT_FIELD || field === RELEASE_DATE_OLDEST_SORT_FIELD) return;
     const label = document.createElement("label");
     label.className = "column-picker-choice";
 
@@ -2685,6 +2794,10 @@ async function startDatabase() {
       clearButton.addEventListener("click", function () {
         const filtersWereActive = hasActiveUserFilters();
         searchElement.value = "";
+        releaseTypeFilterValue = "";
+        if (releaseTypeSelect) releaseTypeSelect.value = "";
+        if (releaseOrderSelect) releaseOrderSelect.value = "newest";
+        restoreReleaseTypeSorters();
         if (gemstationModeActive) {
           leaveGemstationMode();
           return;
