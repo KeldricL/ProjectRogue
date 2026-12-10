@@ -1545,6 +1545,40 @@ function lookupSteamCover(steamUrl, title) {
   return request;
 }
 
+function createGameLinkThumbnail(link, gameName, onUnavailable) {
+  const candidates = getSurpriseThumbnailCandidates(link);
+  const isSteam = link.kind === "steam";
+  if (!isSteam && !candidates.length) return null;
+
+  const image = document.createElement("img");
+  image.alt = "";
+  image.loading = "lazy";
+
+  // Try the calendar's Steam metadata artwork before the store favicon.
+  const steamLogo = isSteam ? candidates.pop() : null;
+  let candidateIndex = 0;
+  let checkedSteamMetadata = false;
+
+  async function tryNextThumbnail() {
+    if (!image.isConnected) return;
+    if (candidateIndex === candidates.length && isSteam && !checkedSteamMetadata) {
+      checkedSteamMetadata = true;
+      const covers = await lookupSteamCover(link.url, gameName).catch(() => []);
+      if (!image.isConnected) return;
+      candidates.push(...covers.filter(url => !candidates.includes(url)));
+      if (steamLogo) candidates.push(steamLogo);
+    }
+
+    if (candidateIndex < candidates.length) image.src = candidates[candidateIndex++];
+    else onUnavailable(image);
+  }
+
+  image.addEventListener("error", tryNextThumbnail);
+  if (candidates.length) image.src = candidates[candidateIndex++];
+  else queueMicrotask(tryNextThumbnail);
+  return image;
+}
+
 let affiliateCatalogPromise = null;
 
 function normalizeAffiliateGameName(value) {
@@ -1677,41 +1711,14 @@ function appendSurpriseLinks(parent, row) {
       thumbnailAnchor.className = "surprise-thumbnail-link";
       thumbnailAnchor.setAttribute("aria-label", label + " thumbnail (opens in a new tab)");
       thumbnailAnchor.addEventListener("click", function () { trackSurpriseLinkClick(row, link, link.index); });
-      const thumbnailCandidates = getSurpriseThumbnailCandidates(link);
-      if (link.kind === "steam" || thumbnailCandidates.length) {
-        const image = document.createElement("img");
-        image.alt = "";
-        image.loading = "lazy";
-
-        // Give Steam's metadata artwork a chance before using the store favicon.
-        const steamLogo = link.kind === "steam" ? thumbnailCandidates.pop() : null;
-        let candidateIndex = 0;
-        let checkedSteamMetadata = false;
-
-        async function tryNextThumbnail() {
-          if (candidateIndex >= thumbnailCandidates.length && link.kind === "steam" && !checkedSteamMetadata) {
-            checkedSteamMetadata = true;
-            const covers = await lookupSteamCover(link.url, row.c0).catch(() => []);
-            if (!image.isConnected) return;
-            thumbnailCandidates.push(...covers.filter(url => !thumbnailCandidates.includes(url)));
-            if (steamLogo) thumbnailCandidates.push(steamLogo);
-          }
-
-          if (candidateIndex < thumbnailCandidates.length) {
-            image.src = thumbnailCandidates[candidateIndex++];
-          } else {
-            thumbnailAnchor.classList.add("thumbnail-unavailable");
-            thumbnailAnchor.textContent = kindLabel;
-          }
-        }
-
-        image.addEventListener("error", tryNextThumbnail);
-        thumbnailAnchor.appendChild(image);
-        tryNextThumbnail();
-      } else {
+      function showUnavailableThumbnail() {
         thumbnailAnchor.classList.add("thumbnail-unavailable");
         thumbnailAnchor.textContent = kindLabel;
       }
+
+      const image = createGameLinkThumbnail(link, row.c0, showUnavailableThumbnail);
+      if (image) thumbnailAnchor.appendChild(image);
+      else showUnavailableThumbnail();
       linkCard.appendChild(thumbnailAnchor);
       linkCards.appendChild(linkCard);
     });

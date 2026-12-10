@@ -29,20 +29,8 @@ function mobileGameThumbnail(row) {
   const url = cleanGameValue(row.url2);
   if (!/^https?:\/\//i.test(url)) return frame;
   const link = { url, label: row.c2, kind: getSurpriseLinkKind(url, row.c2) };
-  const candidates = getSurpriseThumbnailCandidates(link);
-  if (!candidates.length) return frame;
-
-  const image = document.createElement("img");
-  image.alt = "";
-  image.loading = "lazy";
-  let index = 0;
-  image.addEventListener("error", () => {
-    index += 1;
-    if (index < candidates.length) image.src = candidates[index];
-    else image.remove();
-  });
-  image.src = candidates[0];
-  frame.append(image);
+  const image = createGameLinkThumbnail(link, row.c0, unavailable => unavailable.remove());
+  if (image) frame.append(image);
   return frame;
 }
 
