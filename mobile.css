@@ -1,0 +1,71 @@
+.mobile-results, .mobile-filter-launch, .mobile-site-menu, .mobile-quick-views { display: none; }
+.mobile-filter-dialog:not([open]) { display: none; }
+
+@media (max-width: 760px) {
+  .page-shell { height: 100dvh; padding: 14px 12px 0; }
+  .page-header { display: block; margin-bottom: 8px; }
+  .page-header > div:first-child { position: relative; padding-right: 46px; }
+  .page-header h1 { font-size: clamp(1.15rem, 5vw, 1.65rem); }
+  .page-header .intro, .header-actions > .search-label, .header-actions > .header-button-row,
+  .page-footer, .fullscreen-corner-button { display: none; }
+  .header-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin-top: 8px; gap: 6px; }
+  .header-actions > #global-search { min-height: 42px; }
+  .mobile-quick-views { display: flex; grid-column: 1 / -1; align-items: center; gap: 8px; color: #d4dbe4; font-size: .85rem; }
+  .mobile-quick-views > select { flex: 1; }
+  .mobile-site-menu { position: absolute; right: 0; top: 0; display: block; z-index: 25; }
+  .mobile-site-menu summary { display: grid; place-items: center; min-width: 42px; min-height: 42px; border: 1px solid #4b555a; border-radius: 7px; cursor: pointer; }
+  .mobile-site-menu summary::-webkit-details-marker { display: none; }
+  .mobile-site-menu nav { position: absolute; right: 0; top: calc(100% + 5px); display: grid; width: max-content; max-width: 84vw; padding: 4px; border: 1px solid #4b555a; border-radius: 8px; background: #202528; }
+  .mobile-site-menu a, .mobile-site-menu button { padding: 10px; color: #b8efc3; text-align: left; }
+  .database-status-row { min-height: 0; margin-bottom: 6px; gap: 4px; }
+  .database-status-row > button { padding-inline: 7px; font-size: .76rem; }
+  .status { min-height: 0; font-size: .78rem; }
+  .page-shell:has(.mobile-results) .status:not(.error) { display: none; }
+  /* Keep the existing data table mounted for filtering, sorting, and card navigation. */
+  .page-shell:has(.mobile-results) .table-frame { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; visibility: hidden; }
+  .mobile-results { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; gap: 5px; }
+  .mobile-result-bar { display: flex; align-items: center; justify-content: space-between; gap: 5px; font-size: .83rem; }
+  .mobile-result-bar label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .mobile-result-count { flex: none; color: #cbd4d0; }
+  .mobile-quick-views select, .mobile-result-bar select, .mobile-filter-dialog select {
+    min-width: 0; min-height: 38px; max-width: 100%; padding: 5px 8px; font: inherit; color: #eef2f4;
+    background: #252b2e; border: 1px solid #4b555a; border-radius: 7px;
+  }
+  .mobile-filter-chips { display: flex; flex-wrap: wrap; gap: 4px; max-height: 90px; overflow: auto; }
+  .mobile-filter-chips[hidden] { display: none; }
+  .mobile-filter-chips button { max-width: 100%; min-height: 34px; padding: 4px 8px; color: #b8efc3; font-size: .75rem; overflow-wrap: anywhere; }
+  .mobile-results-scroll { flex: 1; min-height: 0; padding-bottom: 70px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid #41494d; border-radius: 8px; background: #1c2225; }
+  .mobile-games { width: 100%; table-layout: fixed; border-spacing: 0; font-size: .82rem; }
+  .mobile-games th { position: sticky; top: 0; z-index: 1; padding: 8px; background: #2a3235; text-align: left; }
+  .mobile-games th:first-child { width: 70%; }
+  .mobile-games td { padding: 3px 8px; border-bottom: 1px solid #30383b; overflow-wrap: anywhere; }
+  .mobile-games tr:nth-child(even) td { background: #222a2d; }
+  .mobile-game-name { display: flex; width: 100%; min-height: 44px; gap: 7px; align-items: center; padding: 0; border: 0; background: transparent; text-align: left; line-height: 1.22; }
+  .mobile-game-name > span:last-child { min-width: 0; }
+  .mobile-game-art { display: block; flex: 0 0 46px; aspect-ratio: 2.15; overflow: hidden; border-radius: 4px; background: #343f40; }
+  .mobile-game-art img { width: 100%; height: 100%; object-fit: cover; }
+  .mobile-sort-value { display: block; margin-top: 2px; color: #bcc9c3; }
+  .mobile-empty, .mobile-show-more { margin: 12px; }
+  .page-shell:has(.mobile-results) .mobile-filter-launch {
+    position: absolute; display: block; right: 23px; bottom: max(14px, env(safe-area-inset-bottom)); z-index: 8;
+    border-color: #83cf9a; background: #283e33e8; color: #defbe4; box-shadow: 0 4px 16px #060a08a8; backdrop-filter: blur(8px);
+  }
+  .mobile-filter-dialog[open] {
+    display: grid; grid-template-rows: auto auto auto auto auto auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr);
+    align-content: start; gap: 8px; width: min(490px, calc(100% - 16px)); max-height: 90dvh; margin: auto auto 8px;
+    padding: 12px; border: 1px solid #67746b; border-radius: 12px; color: #eef2f4; background: #1c2225;
+  }
+  .mobile-filter-dialog::backdrop { background: #080b0dcc; }
+  .mobile-filter-dialog h2 { margin: 0; font-size: 1.12rem; }
+  .mobile-filter-dialog > label { display: flex; align-items: center; gap: 10px; }
+  .mobile-filter-dialog > label select { flex: 1; }
+  .mobile-filter-shortcuts { font-size: .85rem; }
+  .mobile-filter-shortcuts select { margin: 4px 4px 0 0; }
+  .mobile-filter-options { grid-row: 7; display: flex; flex-wrap: wrap; align-content: start; gap: 5px; min-height: 0; overflow: auto; }
+  .mobile-filter-options button { min-height: 38px; padding: 5px 8px; max-width: 100%; overflow-wrap: anywhere; font-size: .84rem; }
+  .mobile-filter-options [data-selection="include"], .mobile-filter-dialog [aria-pressed="true"] { color: #b8efc3; border-color: #83cf9a; background: #294534; }
+  .mobile-filter-options [data-selection="exclude"] { color: #ffd5d5; border-color: #e89191; background: #532d31; }
+  .mobile-filter-footer { grid-row: 8; display: flex; justify-content: space-between; gap: 6px; }
+  .mobile-filter-footer button:last-child { background: #b8efc3; color: #23372a; border-color: #83cf9a; }
+  .surprise-dialog .surprise-link-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

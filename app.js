@@ -1608,7 +1608,9 @@ function appendSurpriseLinks(parent, row) {
       kind: getSurpriseLinkKind(url, cleanGameValue(row["c" + index])),
     };
   }).filter(Boolean);
-  const order = { youtube: 0, steam: 1, website: 2, itch: 3 };
+  const order = MOBILE_DATABASE.matches
+    ? { steam: 0, website: 1, itch: 2, youtube: 3 }
+    : { youtube: 0, steam: 1, website: 2, itch: 3 };
   foundLinks.sort(function (a, b) { return order[a.kind] - order[b.kind]; });
 
   appendSurpriseSectionHeading(parent, "Links");
@@ -2873,17 +2875,21 @@ async function startDatabase() {
         table.clearFilter(true);
         updateFilteredCardsButton();
       });
-    restoreSharedView();
-    applyGlobalSearch();
-    openSharedGameCardFromUrl();
       databaseControlsBound = true;
     }
+
+    table.on("tableBuilt", function () {
+      installMobileDatabase();
+      restoreSharedView();
+      applyGlobalSearch();
+      openSharedGameCardFromUrl();
+      announceEmbeddedGameCardReady();
+    });
 
     const recordCount = Number(payload.totalRecords);
     const shownCount = Number.isFinite(recordCount) ? recordCount : normalized.data.length;
     countElement.textContent = shownCount.toLocaleString() + " games";
     setStatus("Loaded " + shownCount.toLocaleString() + " games from the Master worksheet.", false);
-    announceEmbeddedGameCardReady();
   } catch (error) {
     console.error("Keldric Gaming database error:", error);
     if (table) {
