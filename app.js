@@ -9,7 +9,19 @@ const GEMSTATION_DATE_FIELD = "c48"; // AW, zero-based column index
 const FREE_TO_PLAY_FIELD = "c42"; // AQ, zero-based column index
 const STEAM_DECK_STATUS_FIELD = "c43"; // AR, zero-based column index
 const RELEASE_TYPE_FIELDS = ["c6", "c7", "c8"];
-const RELEASE_TYPE_OPTIONS = ["Action", "Auto-Battler", "Bullet Heaven", "Bullet Hell", "Deckbuilder", "RTS", "Shooter", "Simulator", "Skill", "Tower Defense", "Traditional"];
+const RELEASE_TYPE_OPTIONS = [
+  "Action",
+  "Auto-Battler",
+  "Bullet Heaven",
+  "Bullet Hell",
+  "Deckbuilder",
+  "RTS",
+  "Shooter",
+  "Simulator",
+  "Skill",
+  "Tower Defense",
+  "Traditional",
+];
 const RELEASE_DATE_NEWEST_SORT_FIELD = "_releaseDateNewestSort";
 const RELEASE_DATE_OLDEST_SORT_FIELD = "_releaseDateOldestSort";
 const FAVORITES_STORAGE_KEY = "keldric-gaming-want-to-play-v1";
@@ -269,6 +281,7 @@ function scheduleColumnFilterUsage(field, title, state) {
   const snapshot = {
     query: String(state.query || "").trim(),
     selectedValues: Array.isArray(state.selectedValues) ? state.selectedValues.slice() : [],
+    ignoredValues: Array.isArray(state.ignoredValues) ? state.ignoredValues.slice() : [],
     notesOnly: Boolean(state.notesOnly),
   };
 
@@ -278,9 +291,14 @@ function scheduleColumnFilterUsage(field, title, state) {
       .slice(0, 5)
       .map(function (value) { return safeAnalyticsText(value, 24); })
       .filter(Boolean);
+    const ignoredValues = snapshot.ignoredValues
+      .slice(0, 5)
+      .map(function (value) { return safeAnalyticsText(value, 24); })
+      .filter(Boolean);
     const filterTypes = [];
     if (snapshot.query) filterTypes.push("text");
     if (snapshot.selectedValues.length) filterTypes.push("selected_values");
+    if (snapshot.ignoredValues.length) filterTypes.push("ignored_values");
     if (snapshot.notesOnly) filterTypes.push("notes_only");
 
     sendUsageEvent("database_filter", {
@@ -288,6 +306,8 @@ function scheduleColumnFilterUsage(field, title, state) {
       filter_type: filterTypes.join(",") || "cleared",
       selected_value_count: snapshot.selectedValues.length,
       selected_values: values.join(" | ").slice(0, 100),
+      ignored_value_count: snapshot.ignoredValues.length,
+      ignored_values: ignoredValues.join(" | ").slice(0, 100),
       notes_only: snapshot.notesOnly,
       result_count: activeResultCount(),
     });
@@ -419,9 +439,11 @@ function linkFormatter(cell) {
 
 function getColumnFilterState(field) {
   if (!columnFilterStates.has(field)) {
-    columnFilterStates.set(field, { query: "", selectedValues: [], notesOnly: false });
+    columnFilterStates.set(field, { query: "", selectedValues: [], ignoredValues: [], notesOnly: false });
   }
-  return columnFilterStates.get(field);
+  const state = columnFilterStates.get(field);
+  if (!Array.isArray(state.ignoredValues)) state.ignoredValues = [];
+  return state;
 }
 
 function createColumnHeaderFilter(cell, _onRendered, success) {
@@ -461,6 +483,7 @@ function createColumnHeaderFilter(cell, _onRendered, success) {
     success({
       query: state.query,
       selectedValues: state.selectedValues.slice(),
+      ignoredValues: state.ignoredValues.slice(),
       notesOnly: state.notesOnly,
     });
     updateChoicesButton(choicesButton, state, field);
@@ -488,6 +511,7 @@ function combinedColumnHeaderFilter(filterValue, cellValue, rowData, field) {
   const value = cellValue == null ? "" : String(cellValue);
   const query = String(filterValue.query || "").trim().toLocaleLowerCase();
   const selectedValues = Array.isArray(filterValue.selectedValues) ? filterValue.selectedValues : [];
+  const ignoredValues = Array.isArray(filterValue.ignoredValues) ? filterValue.ignoredValues : [];
   const group = UNORDERED_FILTER_GROUPS.find(function (candidate) {
     return candidate.fields.includes(field);
   });
@@ -498,6 +522,12 @@ function combinedColumnHeaderFilter(filterValue, cellValue, rowData, field) {
   if (query && !valuesToSearch.some(function (candidate) { return candidate.toLocaleLowerCase().includes(query); })) return false;
   if (selectedValues.length && !selectedValues.some(function (selected) {
     const expected = String(selected == null ? "" : selected).trim().toLocaleLowerCase();
+    return valuesToSearch.some(function (candidate) {
+      return candidate.trim().toLocaleLowerCase() === expected;
+    });
+  })) return false;
+  if (ignoredValues.some(function (ignored) {
+    const expected = String(ignored == null ? "" : ignored).trim().toLocaleLowerCase();
     return valuesToSearch.some(function (candidate) {
       return candidate.trim().toLocaleLowerCase() === expected;
     });
@@ -524,15 +554,18 @@ function getColumnValueOptions(field) {
 }
 
 function updateChoicesButton(button, state, field) {
-  const active = state.selectedValues.length > 0 || state.notesOnly;
+  const active = state.selectedValues.length > 0 || state.ignoredValues.length > 0 || state.notesOnly;
   button.classList.toggle("is-active", active);
   button.setAttribute("aria-pressed", String(active));
   if (active) {
     const selectedMessage = state.selectedValues.length
       ? state.selectedValues.length + " values selected"
       : "";
+    const ignoredMessage = state.ignoredValues.length
+      ? state.ignoredValues.length + " values ignored"
+      : "";
     const notesMessage = state.notesOnly ? "games with notes only" : "";
-    button.title = [selectedMessage, notesMessage].filter(Boolean).join("; ") + " for " + field + "; change choices";
+    button.title = [selectedMessage, ignoredMessage, notesMessage].filter(Boolean).join("; ") + " for " + field + "; change choices";
   } else {
     button.title = "Choose values for " + field;
   }
@@ -612,20 +645,27 @@ function ensureColumnValueMenu() {
     commitActiveValueMenu();
     renderColumnValueOptions();
   });
-  list.addEventListener("change", function (event) {
-    if (!activeValueMenu || !event.target.matches("input[type='checkbox']")) return;
-    const value = event.target.value;
+  list.addEventListener("click", function (event) {
+    const toggle = event.target.closest(".column-value-choice-toggle");
+    if (!activeValueMenu || !toggle || !list.contains(toggle)) return;
+    const value = toggle.dataset.value;
     const selected = new Set(activeValueMenu.state.selectedValues);
-    if (event.target.checked) selected.add(value);
-    else selected.delete(value);
+    const ignored = new Set(activeValueMenu.state.ignoredValues);
+    const currentState = toggle.dataset.state;
+    selected.delete(value);
+    ignored.delete(value);
+    if (currentState === "unchecked") selected.add(value);
+    else if (currentState === "selected") ignored.add(value);
     activeValueMenu.state.selectedValues = Array.from(selected);
+    activeValueMenu.state.ignoredValues = Array.from(ignored);
     commitActiveValueMenu();
-    renderColumnValueOptions();
+    renderColumnValueOptions(value);
   });
 
   selectAllButton.addEventListener("click", function () {
     if (!activeValueMenu) return;
     activeValueMenu.state.selectedValues = activeValueMenu.options.map(function (item) { return item.value; });
+    activeValueMenu.state.ignoredValues = [];
     commitActiveValueMenu();
     renderColumnValueOptions();
   });
@@ -633,6 +673,7 @@ function ensureColumnValueMenu() {
   clearChoicesButton.addEventListener("click", function () {
     if (!activeValueMenu) return;
     activeValueMenu.state.selectedValues = [];
+    activeValueMenu.state.ignoredValues = [];
     commitActiveValueMenu();
     renderColumnValueOptions();
   });
@@ -686,7 +727,7 @@ function openColumnValueMenu(field, title, button, success) {
   menu.querySelector(".column-value-menu-search").focus();
 }
 
-function renderColumnValueOptions() {
+function renderColumnValueOptions(focusValue) {
   if (!activeValueMenu || !valueMenuElement) return;
 
   const menu = valueMenuElement;
@@ -694,6 +735,7 @@ function renderColumnValueOptions() {
   const list = menu.querySelector(".column-value-menu-list");
   const message = menu.querySelector(".column-value-menu-message");
   const selected = new Set(activeValueMenu.state.selectedValues);
+  const ignored = new Set(activeValueMenu.state.ignoredValues);
   const matches = activeValueMenu.options.filter(function (option) {
     const label = option.value === "" ? "(blank)" : option.value;
     return label.toLocaleLowerCase().includes(search);
@@ -702,19 +744,27 @@ function renderColumnValueOptions() {
 
   list.replaceChildren();
   visible.forEach(function (option) {
-    const label = document.createElement("label");
+    const label = document.createElement("div");
     label.className = "column-value-choice";
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.value = option.value;
-    checkbox.checked = selected.has(option.value);
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "column-value-choice-toggle";
+    toggle.dataset.value = option.value;
+    const state = selected.has(option.value) ? "selected" : (ignored.has(option.value) ? "ignored" : "unchecked");
+    toggle.dataset.state = state;
+    toggle.setAttribute("role", "checkbox");
+    toggle.setAttribute("aria-checked", state === "ignored" ? "mixed" : String(state === "selected"));
+    const choiceLabel = option.value === "" ? "blank" : option.value;
+    toggle.setAttribute("aria-label", choiceLabel + (state === "unchecked" ? ": deselected" : state === "selected" ? ": selected; click to ignore" : ": ignored; click to deselect"));
+    toggle.title = state === "unchecked" ? "Click to select; click again to ignore" : state === "selected" ? "Selected; click again to ignore" : "Ignored; click again to clear";
+    toggle.textContent = state === "selected" ? "✓" : (state === "ignored" ? "×" : "");
     const text = document.createElement("span");
     text.className = "column-value-choice-label";
     text.textContent = option.value === "" ? "(blank)" : option.value;
     const count = document.createElement("span");
     count.className = "column-value-choice-count";
     count.textContent = option.count.toLocaleString();
-    label.append(checkbox, text, count);
+    label.append(toggle, text, count);
     list.appendChild(label);
   });
 
@@ -726,9 +776,18 @@ function renderColumnValueOptions() {
     message.textContent = matches.length.toLocaleString() + " values";
   }
 
-  const selectedText = selected.size ? selected.size.toLocaleString() + " selected" : "No value filter";
-  menu.querySelector(".column-value-menu-selected-count").textContent =
-    activeValueMenu.state.notesOnly ? selectedText + " · notes only" : selectedText;
+  const statusParts = [];
+  if (selected.size) statusParts.push(selected.size.toLocaleString() + " selected");
+  if (ignored.size) statusParts.push(ignored.size.toLocaleString() + " ignored");
+  if (!statusParts.length) statusParts.push("No value filter");
+  if (activeValueMenu.state.notesOnly) statusParts.push("notes only");
+  menu.querySelector(".column-value-menu-selected-count").textContent = statusParts.join(" · ");
+  if (focusValue !== undefined) {
+    const focusTarget = Array.from(list.querySelectorAll(".column-value-choice-toggle")).find(function (toggle) {
+      return toggle.dataset.value === focusValue;
+    });
+    if (focusTarget) focusTarget.focus();
+  }
 }
 
 function commitActiveValueMenu() {
@@ -737,6 +796,7 @@ function commitActiveValueMenu() {
   activeValueMenu.success({
     query: state.query,
     selectedValues: state.selectedValues.slice(),
+    ignoredValues: state.ignoredValues.slice(),
     notesOnly: state.notesOnly,
   });
   updateChoicesButton(activeValueMenu.button, state, activeValueMenu.title);
@@ -781,6 +841,7 @@ function clearColumnFilters() {
   columnFilterStates.forEach(function (state) {
     state.query = "";
     state.selectedValues = [];
+    state.ignoredValues = [];
     state.notesOnly = false;
   });
   columnFilterControls.forEach(function (control, field) {
@@ -878,8 +939,20 @@ function normalizeResponse(payload) {
     return definition;
   });
 
-  columns.push({ title: "", field: RELEASE_DATE_NEWEST_SORT_FIELD, visible: false, headerSort: false, sorter: "number" }, {
-    title: "", field: RELEASE_DATE_OLDEST_SORT_FIELD, visible: false, headerSort: false, sorter: "number"
+  // Hidden numeric keys let the new release/type controls sort dates reliably
+  // without changing the existing visible Date column or its normal sorting.
+  columns.push({
+    title: "",
+    field: RELEASE_DATE_NEWEST_SORT_FIELD,
+    visible: false,
+    headerSort: false,
+    sorter: "number",
+  }, {
+    title: "",
+    field: RELEASE_DATE_OLDEST_SORT_FIELD,
+    visible: false,
+    headerSort: false,
+    sorter: "number",
   });
 
   const data = payload.rows.filter(Array.isArray).map(function (row) {
@@ -953,8 +1026,14 @@ function cleanGameValue(value) {
 function parseReleaseDateSortTimestamp(value) {
   const text = cleanGameValue(value);
   if (!text) return NaN;
+
   const quarter = text.match(/^Q([1-4])\s+(\d{4})$/i);
-  if (quarter) return new Date(Number(quarter[2]), (Number(quarter[1]) - 1) * 3 + 1, 15).getTime();
+  if (quarter) {
+    const year = Number(quarter[2]);
+    const quarterIndex = Number(quarter[1]) - 1;
+    return new Date(year, quarterIndex * 3 + 1, 15).getTime();
+  }
+
   if (/^\d{4}$/.test(text)) return new Date(Number(text), 0, 1).getTime();
   const timestamp = Date.parse(text);
   return Number.isFinite(timestamp) ? timestamp : NaN;
@@ -1259,40 +1338,13 @@ function appendSurpriseSectionHeading(parent, headingText) {
   parent.appendChild(heading);
 }
 
-function getUpcomingOnePointZero(row, headers, today) {
-  const statusIndex = headers.findIndex(header => /^1\s*\.\s*0\s+release(?:d)?(?:\s+status)?\s*\??$/i.test(header.trim()));
-  const dateIndex = headers.findIndex(header => /^date\s*\??$/i.test(header.trim()));
-  if (statusIndex < 0 || dateIndex < 0 || cleanGameValue(row["c" + statusIndex]).toLowerCase() !== "early access") return "";
-  const text = cleanGameValue(row["c" + dateIndex]);
-  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
-  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
-  const named = /^([A-Za-z]+) (\d{1,2}),? (\d{4})$/.exec(text);
-  const months = "january february march april may june july august september october november december".split(" ");
-  const month = named ? months.findIndex(value => [value, value.slice(0, 3)].includes(named[1].toLowerCase())) + 1 : 0;
-  const parts = iso ? [+iso[1], +iso[2], +iso[3]] : us ? [+us[3], +us[1], +us[2]] : month ? [+named[3], month, +named[2]] : [];
-  if (!parts.length) return "";
-  const [year, monthNumber, day] = parts;
-  const date = new Date(Date.UTC(year, monthNumber - 1, day));
-  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== monthNumber - 1 || date.getUTCDate() !== day) return "";
-  const scheduled = date.toISOString().slice(0, 10);
-  return scheduled >= today ? scheduled : "";
-}
-
-function projectRogueEasternDay() {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit"
-  }).formatToParts(new Date());
-  const values = Object.fromEntries(parts.map(({type, value}) => [type, value]));
-  return values.year + "-" + values.month + "-" + values.day;
-}
-
-function appendSurpriseFact(parent, fieldIndex, value, labelOverride) {
+function appendSurpriseFact(parent, fieldIndex, value) {
   if (!isMeaningfulGameValue(value)) return;
   const fact = document.createElement("div");
   fact.className = "surprise-primary-fact";
   const label = document.createElement("span");
   label.className = "surprise-field-label";
-  label.textContent = labelOverride || databaseHeaders[fieldIndex] || "Column " + (fieldIndex + 1);
+  label.textContent = databaseHeaders[fieldIndex] || "Column " + (fieldIndex + 1);
   const answer = document.createElement("span");
   answer.className = "surprise-field-value";
   answer.textContent = cleanGameValue(value);
@@ -1642,9 +1694,7 @@ function populateGameCardContent(parts, row) {
   parts.links.replaceChildren();
 
   [3, 4, 5].forEach(function (index) {
-    const upcomingLabel = /^date\s*\??$/i.test(databaseHeaders[index] || "") &&
-      getUpcomingOnePointZero(row, databaseHeaders, projectRogueEasternDay()) ? "Upcoming 1.0" : "";
-    appendSurpriseFact(parts.primary, index, row["c" + index], upcomingLabel);
+    appendSurpriseFact(parts.primary, index, row["c" + index]);
   });
 
   const cardFields = findSurpriseCardFields();
@@ -2007,6 +2057,7 @@ function restoreReleaseTypeSorters() {
 function applyReleaseTypeControls() {
   if (!table) return;
   releaseTypeFilterValue = releaseTypeSelect ? releaseTypeSelect.value : "";
+
   if (releaseTypeFilterValue) {
     if (releaseTypeSortersBefore === null) releaseTypeSortersBefore = currentTableSorters();
     const isNewest = !releaseOrderSelect || releaseOrderSelect.value !== "oldest";
@@ -2014,6 +2065,7 @@ function applyReleaseTypeControls() {
   } else {
     restoreReleaseTypeSorters();
   }
+
   applyGlobalSearch();
 }
 
@@ -2023,9 +2075,10 @@ function globalSearchFilter(rowData) {
   if (wantToPlayModeActive && !favoriteGameKeys.has(favoriteKeyForGame(rowData))) return false;
   if (releaseTypeFilterValue) {
     const expectedType = releaseTypeFilterValue.replace(/^\*/, "").trim().toLocaleLowerCase();
-    if (!RELEASE_TYPE_FIELDS.some(function (field) {
+    const matchesType = RELEASE_TYPE_FIELDS.some(function (field) {
       return String(rowData[field] || "").trim().replace(/^\*/, "").toLocaleLowerCase() === expectedType;
-    })) return false;
+    });
+    if (!matchesType) return false;
   }
   const query = searchElement.value.trim().toLocaleLowerCase();
   if (!query) return true;
@@ -2065,6 +2118,7 @@ function hasActiveUserFilters() {
     return Boolean(
       String(state.query || "").trim() ||
       (Array.isArray(state.selectedValues) && state.selectedValues.length) ||
+      (Array.isArray(state.ignoredValues) && state.ignoredValues.length) ||
       state.notesOnly
     );
   });
@@ -2091,8 +2145,9 @@ function createSharedViewState() {
   columnFilterStates.forEach(function (state, field) {
     const query = String(state.query || "");
     const selectedValues = Array.isArray(state.selectedValues) ? state.selectedValues : [];
-    if (query.trim() || selectedValues.length || state.notesOnly) {
-      filters[field] = { q: query, v: selectedValues, n: Boolean(state.notesOnly) };
+    const ignoredValues = Array.isArray(state.ignoredValues) ? state.ignoredValues : [];
+    if (query.trim() || selectedValues.length || ignoredValues.length || state.notesOnly) {
+      filters[field] = { q: query, v: selectedValues, i: ignoredValues, n: Boolean(state.notesOnly) };
     }
   });
   return {
@@ -2100,8 +2155,6 @@ function createSharedViewState() {
     q: searchElement.value,
     mode: freeGamesModeActive ? "free" : (steamDeckVerifiedModeActive ? "verified" : ""),
     filters: filters,
-    releaseType: releaseTypeFilterValue,
-    releaseOrder: releaseOrderSelect ? releaseOrderSelect.value : "newest",
   };
 }
 
@@ -2215,11 +2268,14 @@ function restoreSharedView() {
     state.selectedValues = Array.isArray(saved.v)
       ? saved.v.filter(function (value) { return typeof value === "string"; }).slice(0, 300)
       : [];
+    state.ignoredValues = Array.isArray(saved.i)
+      ? saved.i.filter(function (value) { return typeof value === "string"; }).slice(0, 300)
+      : [];
     state.notesOnly = Boolean(saved.n);
     const control = columnFilterControls.get(field);
     if (control) {
       control.input.value = state.query;
-      control.success({ query: state.query, selectedValues: state.selectedValues.slice(), notesOnly: state.notesOnly });
+      control.success({ query: state.query, selectedValues: state.selectedValues.slice(), ignoredValues: state.ignoredValues.slice(), notesOnly: state.notesOnly });
       updateChoicesButton(control.button, state, field);
     }
     if (field === comparisonFilterField && comparisonFilterSelect) {
@@ -2229,15 +2285,6 @@ function restoreSharedView() {
       comparisonFilterSelect.value = match ? match.abbreviation : "";
     }
   });
-  if (releaseTypeSelect) {
-    const sharedType = RELEASE_TYPE_OPTIONS.find(function (type) {
-      return type.toLocaleLowerCase() === String(sharedView.releaseType || "").replace(/^\*/, "").trim().toLocaleLowerCase();
-    });
-    releaseTypeSelect.value = sharedType || "";
-    releaseTypeFilterValue = releaseTypeSelect.value;
-  }
-  if (releaseOrderSelect) releaseOrderSelect.value = sharedView.releaseOrder === "oldest" ? "oldest" : "newest";
-  if (releaseTypeFilterValue) applyReleaseTypeControls();
   updateDuplicateFilterWarning();
   updateFilteredCardsButton();
 }
@@ -2297,7 +2344,7 @@ function leaveGemstationMode() {
   table.clearSort();
   table.getColumns().forEach(function (column) {
     const field = column.getField();
-    if (field === "c0" || (field !== GEMSTATION_DATE_FIELD && field !== RELEASE_DATE_NEWEST_SORT_FIELD && field !== RELEASE_DATE_OLDEST_SORT_FIELD && !hiddenColumnFields.has(field))) column.show();
+    if (field === "c0" || (field !== GEMSTATION_DATE_FIELD && !hiddenColumnFields.has(field))) column.show();
     else column.hide();
   });
   if (columnPickerToggleButton) columnPickerToggleButton.disabled = false;
@@ -2505,7 +2552,10 @@ function addColumnPicker(columns) {
   releaseOrder.id = "release-order-filter";
   releaseOrder.className = "release-type-filter-select";
   releaseOrder.setAttribute("aria-label", "Choose newest or oldest releases");
-  [{ value: "newest", label: "Newest" }, { value: "oldest", label: "Oldest" }].forEach(function (option) {
+  [
+    { value: "newest", label: "Newest" },
+    { value: "oldest", label: "Oldest" },
+  ].forEach(function (option) {
     const item = document.createElement("option");
     item.value = option.value;
     item.textContent = option.label;
@@ -2567,11 +2617,13 @@ function addColumnPicker(columns) {
     const state = getColumnFilterState(comparisonFilterField);
     state.query = comparisonSelect.value;
     state.selectedValues = [];
+    state.ignoredValues = [];
     state.notesOnly = false;
     control.input.value = state.query;
     control.success({
       query: state.query,
       selectedValues: [],
+      ignoredValues: [],
       notesOnly: false,
     });
     updateChoicesButton(control.button, state, comparisonFilterField);
@@ -2682,7 +2734,7 @@ function addColumnPicker(columns) {
   showAllButton.addEventListener("click", function () {
     hiddenColumnFields.clear();
     columns.forEach(function (definition) {
-      if (definition.field !== "c0" && definition.field !== GEMSTATION_DATE_FIELD && definition.field !== RELEASE_DATE_NEWEST_SORT_FIELD && definition.field !== RELEASE_DATE_OLDEST_SORT_FIELD) table.showColumn(definition.field);
+      if (definition.field !== "c0" && definition.field !== GEMSTATION_DATE_FIELD) table.showColumn(definition.field);
     });
     saveHiddenColumns();
     syncCheckboxes();
@@ -2853,4 +2905,3 @@ updateCompareButton();
 retryButton.addEventListener("click", startDatabase);
 
 startDatabase();
-
