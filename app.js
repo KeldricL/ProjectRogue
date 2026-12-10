@@ -1512,6 +1512,39 @@ function getSurpriseThumbnailCandidates(link) {
   return candidates;
 }
 
+const steamCoverLookups = new Map();
+
+function lookupSteamCover(steamUrl, title) {
+  const appId = (steamUrl || '').match(/\/(?:app|games)\/(\d+)(?:[/?#]|$)/i)?.[1];
+  const name = (title || '').trim();
+  if (!appId && !name) return Promise.resolve([]);
+  const key = appId ? 'app:' + appId : 'title:' + name.toLowerCase();
+  if (steamCoverLookups.has(key)) return steamCoverLookups.get(key);
+  const request = new Promise(resolve => {
+    const callback = 'rogueSteamCover_' + Array.from(crypto.getRandomValues(new Uint32Array(2)), n => n.toString(16)).join('');
+    const script = document.createElement('script');
+    const url = new URL(API_URL);
+    url.searchParams.set('rogueSteamCover', '1');
+    url.searchParams.set('callback', callback);
+    url.searchParams.set(appId ? 'appId' : 'title', appId || name);
+    function finish(result) {
+      clearTimeout(timer);
+      delete window[callback];
+      script.remove();
+      resolve(Array.isArray(result) ? result.filter(value => typeof value === 'string' &&
+        /^https:\/\/[^/]+\.steamstatic\.com\//i.test(value)) : []);
+    }
+    const timer = setTimeout(() => finish([]), 12000);
+    window[callback] = finish;
+    script.onerror = () => finish([]);
+    script.onload = () => { if (window[callback]) finish([]); };
+    script.src = url.href;
+    document.head.append(script);
+  });
+  steamCoverLookups.set(key, request);
+  return request;
+}
+
 let affiliateCatalogPromise = null;
 
 function normalizeAffiliateGameName(value) {
@@ -1645,23 +1678,36 @@ function appendSurpriseLinks(parent, row) {
       thumbnailAnchor.setAttribute("aria-label", label + " thumbnail (opens in a new tab)");
       thumbnailAnchor.addEventListener("click", function () { trackSurpriseLinkClick(row, link, link.index); });
       const thumbnailCandidates = getSurpriseThumbnailCandidates(link);
-      if (thumbnailCandidates.length) {
+      if (link.kind === "steam" || thumbnailCandidates.length) {
         const image = document.createElement("img");
         image.alt = "";
         image.loading = "lazy";
-        let thumbnailCandidateIndex = 0;
-        image.addEventListener("error", function () {
-          thumbnailCandidateIndex += 1;
-          if (thumbnailCandidateIndex < thumbnailCandidates.length) {
-            image.src = thumbnailCandidates[thumbnailCandidateIndex];
+
+        // Give Steam's metadata artwork a chance before using the store favicon.
+        const steamLogo = link.kind === "steam" ? thumbnailCandidates.pop() : null;
+        let candidateIndex = 0;
+        let checkedSteamMetadata = false;
+
+        async function tryNextThumbnail() {
+          if (candidateIndex >= thumbnailCandidates.length && link.kind === "steam" && !checkedSteamMetadata) {
+            checkedSteamMetadata = true;
+            const covers = await lookupSteamCover(link.url, row.c0).catch(() => []);
+            if (!image.isConnected) return;
+            thumbnailCandidates.push(...covers.filter(url => !thumbnailCandidates.includes(url)));
+            if (steamLogo) thumbnailCandidates.push(steamLogo);
+          }
+
+          if (candidateIndex < thumbnailCandidates.length) {
+            image.src = thumbnailCandidates[candidateIndex++];
           } else {
             thumbnailAnchor.classList.add("thumbnail-unavailable");
-            image.remove();
             thumbnailAnchor.textContent = kindLabel;
           }
-        });
+        }
+
+        image.addEventListener("error", tryNextThumbnail);
         thumbnailAnchor.appendChild(image);
-        image.src = thumbnailCandidates[0];
+        tryNextThumbnail();
       } else {
         thumbnailAnchor.classList.add("thumbnail-unavailable");
         thumbnailAnchor.textContent = kindLabel;
