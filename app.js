@@ -500,10 +500,11 @@ function combinedColumnHeaderFilter(filterValue, cellValue, rowData, field) {
   const query = String(filterValue.query || "").trim().toLocaleLowerCase();
   const selectedValues = Array.isArray(filterValue.selectedValues) ? filterValue.selectedValues : [];
   const ignoredValues = Array.isArray(filterValue.ignoredValues) ? filterValue.ignoredValues : [];
+  const isMultiplayerColumn = isMultiplayerFilterField(field);
   const group = UNORDERED_FILTER_GROUPS.find(function (candidate) {
     return candidate.fields.includes(field);
   });
-  const valuesToSearch = isMultiplayerFilterField(field)
+  const valuesToSearch = isMultiplayerColumn
     ? splitMultiplayerFilterValues(value)
     : (group
       ? group.fields.map(function (groupField) { return String(rowData[groupField] == null ? "" : rowData[groupField]); })
@@ -511,13 +512,15 @@ function combinedColumnHeaderFilter(filterValue, cellValue, rowData, field) {
 
   if (query && !valuesToSearch.some(function (candidate) { return candidate.toLocaleLowerCase().includes(query); })) return false;
   if (selectedValues.length && !selectedValues.some(function (selected) {
-    const expected = String(selected == null ? "" : selected).trim().toLocaleLowerCase();
+    const selectedText = isMultiplayerColumn ? normalizeMultiplayerFilterValue(selected) : String(selected == null ? "" : selected).trim();
+    const expected = selectedText.toLocaleLowerCase();
     return valuesToSearch.some(function (candidate) {
       return candidate.trim().toLocaleLowerCase() === expected;
     });
   })) return false;
   if (ignoredValues.some(function (ignored) {
-    const expected = String(ignored == null ? "" : ignored).trim().toLocaleLowerCase();
+    const ignoredText = isMultiplayerColumn ? normalizeMultiplayerFilterValue(ignored) : String(ignored == null ? "" : ignored).trim();
+    const expected = ignoredText.toLocaleLowerCase();
     return valuesToSearch.some(function (candidate) {
       return candidate.trim().toLocaleLowerCase() === expected;
     });
@@ -572,8 +575,12 @@ function isMultiplayerFilterField(field) {
 
 function splitMultiplayerFilterValues(value) {
   return String(value == null ? "" : value).split(/[,;|\n]+/).map(function (mode) {
-    return mode.trim();
+    return normalizeMultiplayerFilterValue(mode);
   }).filter(Boolean);
+}
+
+function normalizeMultiplayerFilterValue(value) {
+  return String(value == null ? "" : value).trim().replace(/\s*\+\s*\d+\s*$/, "").trim();
 }
 
 function updateChoicesButton(button, state, field) {
