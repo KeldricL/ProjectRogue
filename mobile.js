@@ -73,7 +73,7 @@ function installMobileDatabase() {
   const shell = document.querySelector(".page-shell");
   const track = document.querySelector(".table-frame");
   const actions = document.querySelector(".header-actions");
-  const heading = document.querySelector(".page-header h1");
+  const headingAnchor = document.querySelector(".page-header h1") || document.querySelector(".page-header > div:first-child");
   const nav = mobileElement("details", "mobile-site-menu");
   const navToggle = mobileElement("summary", "", "☰");
   navToggle.setAttribute("aria-label", "Site menu");
@@ -93,7 +93,7 @@ function installMobileDatabase() {
     toggleFullscreen();
   }));
   nav.append(navToggle, navLinks);
-  heading.parentNode.append(nav);
+  headingAnchor.append(nav);
 
   const quick = mobileSelect("Quick Views", [
     ["browse", "Browse All"],

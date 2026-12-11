@@ -1526,40 +1526,6 @@ function getYoutubeVideoId(url) {
   }
 }
 
-const steamCoverLookups = new Map();
-
-function lookupSteamCover(steamUrl, title) {
-  const appId = (steamUrl || "").match(/\/(?:app|games)\/(\d+)(?:[/?#]|$)/i)?.[1];
-  const name = (title || "").trim();
-  if (!appId && !name) return Promise.resolve([]);
-  const key = appId ? "app:" + appId : "title:" + name.toLowerCase();
-  if (steamCoverLookups.has(key)) return steamCoverLookups.get(key);
-  const request = new Promise(function (resolve) {
-    const callback = "rogueSteamCover_" + Array.from(crypto.getRandomValues(new Uint32Array(2)), function (n) { return n.toString(16); }).join("");
-    const script = document.createElement("script");
-    const url = new URL(API_URL);
-    url.searchParams.set("rogueSteamCover", "1");
-    url.searchParams.set("callback", callback);
-    url.searchParams.set(appId ? "appId" : "title", appId || name);
-    function finish(result) {
-      window.clearTimeout(timer);
-      delete window[callback];
-      script.remove();
-      resolve(Array.isArray(result) ? result.filter(function (value) {
-        return typeof value === "string" && /^https:\/\/[^/]+\.steamstatic\.com\//i.test(value);
-      }) : []);
-    }
-    const timer = window.setTimeout(function () { finish([]); }, 12000);
-    window[callback] = finish;
-    script.onerror = function () { finish([]); };
-    script.onload = function () { if (window[callback]) finish([]); };
-    script.src = url.href;
-    document.head.appendChild(script);
-  });
-  steamCoverLookups.set(key, request);
-  return request;
-}
-
 function getSurpriseThumbnailCandidates(link) {
   const kind = getSurpriseLinkKind(link.url, link.label);
   const candidates = [];
@@ -1586,6 +1552,73 @@ function getSurpriseThumbnailCandidates(link) {
     return candidates;
   }
   return candidates;
+}
+
+const steamCoverLookups = new Map();
+
+function lookupSteamCover(steamUrl, title) {
+  const appId = (steamUrl || '').match(/\/(?:app|games)\/(\d+)(?:[/?#]|$)/i)?.[1];
+  const name = (title || '').trim();
+  if (!appId && !name) return Promise.resolve([]);
+  const key = appId ? 'app:' + appId : 'title:' + name.toLowerCase();
+  if (steamCoverLookups.has(key)) return steamCoverLookups.get(key);
+  const request = new Promise(resolve => {
+    const callback = 'rogueSteamCover_' + Array.from(crypto.getRandomValues(new Uint32Array(2)), n => n.toString(16)).join('');
+    const script = document.createElement('script');
+    const url = new URL(API_URL);
+    url.searchParams.set('rogueSteamCover', '1');
+    url.searchParams.set('callback', callback);
+    url.searchParams.set(appId ? 'appId' : 'title', appId || name);
+    function finish(result) {
+      clearTimeout(timer);
+      delete window[callback];
+      script.remove();
+      resolve(Array.isArray(result) ? result.filter(value => typeof value === 'string' &&
+        /^https:\/\/[^/]+\.steamstatic\.com\//i.test(value)) : []);
+    }
+    const timer = setTimeout(() => finish([]), 12000);
+    window[callback] = finish;
+    script.onerror = () => finish([]);
+    script.onload = () => { if (window[callback]) finish([]); };
+    script.src = url.href;
+    document.head.append(script);
+  });
+  steamCoverLookups.set(key, request);
+  return request;
+}
+
+function createGameLinkThumbnail(link, gameName, onUnavailable) {
+  const candidates = getSurpriseThumbnailCandidates(link);
+  const isSteam = link.kind === "steam";
+  if (!isSteam && !candidates.length) return null;
+
+  const image = document.createElement("img");
+  image.alt = "";
+  image.loading = "lazy";
+
+  // Try the calendar's Steam metadata artwork before the store favicon.
+  const steamLogo = isSteam ? candidates.pop() : null;
+  let candidateIndex = 0;
+  let checkedSteamMetadata = false;
+
+  async function tryNextThumbnail() {
+    if (!image.isConnected) return;
+    if (candidateIndex === candidates.length && isSteam && !checkedSteamMetadata) {
+      checkedSteamMetadata = true;
+      const covers = await lookupSteamCover(link.url, gameName).catch(() => []);
+      if (!image.isConnected) return;
+      candidates.push(...covers.filter(url => !candidates.includes(url)));
+      if (steamLogo) candidates.push(steamLogo);
+    }
+
+    if (candidateIndex < candidates.length) image.src = candidates[candidateIndex++];
+    else onUnavailable(image);
+  }
+
+  image.addEventListener("error", tryNextThumbnail);
+  if (candidates.length) image.src = candidates[candidateIndex++];
+  else queueMicrotask(tryNextThumbnail);
+  return image;
 }
 
 let affiliateCatalogPromise = null;
@@ -1684,7 +1717,9 @@ function appendSurpriseLinks(parent, row) {
       kind: getSurpriseLinkKind(url, cleanGameValue(row["c" + index])),
     };
   }).filter(Boolean);
-  const order = { youtube: 0, steam: 1, website: 2, itch: 3 };
+  const order = MOBILE_DATABASE.matches
+    ? { steam: 0, website: 1, itch: 2, youtube: 3 }
+    : { youtube: 0, steam: 1, website: 2, itch: 3 };
   foundLinks.sort(function (a, b) { return order[a.kind] - order[b.kind]; });
 
   appendSurpriseSectionHeading(parent, "Links");
@@ -1718,49 +1753,14 @@ function appendSurpriseLinks(parent, row) {
       thumbnailAnchor.className = "surprise-thumbnail-link";
       thumbnailAnchor.setAttribute("aria-label", label + " thumbnail (opens in a new tab)");
       thumbnailAnchor.addEventListener("click", function () { trackSurpriseLinkClick(row, link, link.index); });
-      const isSteamLink = link.kind === "steam";
-      const thumbnailCandidates = getSurpriseThumbnailCandidates(link).filter(function (url) {
-        return !isSteamLink || /steamstatic|akamai/i.test(url);
-      });
-      if (thumbnailCandidates.length || isSteamLink) {
-        const image = document.createElement("img");
-        image.alt = "";
-        image.loading = "lazy";
-        let thumbnailCandidateIndex = 0;
-        let steamCoverLookupStarted = false;
-        async function showNextThumbnail() {
-          if (!thumbnailAnchor.isConnected) return;
-          if (thumbnailCandidateIndex < thumbnailCandidates.length) {
-            image.src = thumbnailCandidates[thumbnailCandidateIndex++];
-            return;
-          }
-          if (isSteamLink && !steamCoverLookupStarted) {
-            steamCoverLookupStarted = true;
-            const resolvedCovers = await lookupSteamCover(link.url, row.c0);
-            if (!thumbnailAnchor.isConnected) return;
-            resolvedCovers.forEach(function (url) {
-              if (!thumbnailCandidates.includes(url)) thumbnailCandidates.push(url);
-            });
-            if (thumbnailCandidateIndex < thumbnailCandidates.length) {
-              image.src = thumbnailCandidates[thumbnailCandidateIndex++];
-              return;
-            }
-          }
-          thumbnailAnchor.classList.add("thumbnail-unavailable");
-          image.remove();
-          thumbnailAnchor.textContent = kindLabel;
-        }
-        image.addEventListener("error", showNextThumbnail);
-        thumbnailAnchor.appendChild(image);
-        if (thumbnailCandidates.length) {
-          image.src = thumbnailCandidates[thumbnailCandidateIndex++];
-        } else {
-          showNextThumbnail();
-        }
-      } else {
+      function showUnavailableThumbnail() {
         thumbnailAnchor.classList.add("thumbnail-unavailable");
         thumbnailAnchor.textContent = kindLabel;
       }
+
+      const image = createGameLinkThumbnail(link, row.c0, showUnavailableThumbnail);
+      if (image) thumbnailAnchor.appendChild(image);
+      else showUnavailableThumbnail();
       linkCard.appendChild(thumbnailAnchor);
       linkCards.appendChild(linkCard);
     });
@@ -2970,17 +2970,21 @@ async function startDatabase() {
         table.clearFilter(true);
         updateFilteredCardsButton();
       });
-    restoreSharedView();
-    applyGlobalSearch();
-    openSharedGameCardFromUrl();
       databaseControlsBound = true;
     }
+
+    table.on("tableBuilt", function () {
+      installMobileDatabase();
+      restoreSharedView();
+      applyGlobalSearch();
+      openSharedGameCardFromUrl();
+      announceEmbeddedGameCardReady();
+    });
 
     const recordCount = Number(payload.totalRecords);
     const shownCount = Number.isFinite(recordCount) ? recordCount : normalized.data.length;
     countElement.textContent = shownCount.toLocaleString() + " games";
     setStatus("Loaded " + shownCount.toLocaleString() + " games from the Master worksheet.", false);
-    announceEmbeddedGameCardReady();
   } catch (error) {
     console.error("Keldric Gaming database error:", error);
     if (table) {
