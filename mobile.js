@@ -24,6 +24,94 @@ function mobileSelect(label, options) {
   return select;
 }
 
+function makeMobileFilterButtonDraggable(button) {
+  const storageKey = "projectRogueMobileFilterPosition";
+  let drag = null;
+  let suppressClick = false;
+  let suppressTimer = 0;
+  let hasSavedPosition = false;
+
+  function clamp(value, minimum, maximum) {
+    return Math.max(minimum, Math.min(value, Math.max(minimum, maximum)));
+  }
+
+  function setPosition(left, top) {
+    const rect = button.getBoundingClientRect();
+    const x = clamp(left, 8, window.innerWidth - rect.width - 8);
+    const y = clamp(top, 8, window.innerHeight - rect.height - 8);
+    button.style.position = "fixed";
+    button.style.left = x + "px";
+    button.style.top = y + "px";
+    button.style.right = "auto";
+    button.style.bottom = "auto";
+    return { left: x, top: y };
+  }
+
+  function savePosition() {
+    const rect = button.getBoundingClientRect();
+    const position = setPosition(rect.left, rect.top);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(position));
+      hasSavedPosition = true;
+    } catch (_error) {}
+  }
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) || "null");
+    if (saved && Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
+      setPosition(saved.left, saved.top);
+      hasSavedPosition = true;
+    }
+  } catch (_error) {}
+
+  button.addEventListener("pointerdown", event => {
+    if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+    const rect = button.getBoundingClientRect();
+    drag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, left: rect.left, top: rect.top, moved: false };
+    try { button.setPointerCapture(event.pointerId); } catch (_error) {}
+  });
+
+  button.addEventListener("pointermove", event => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) < 7) return;
+    drag.moved = true;
+    button.classList.add("is-dragging");
+    setPosition(drag.left + dx, drag.top + dy);
+    event.preventDefault();
+  });
+
+  function finishDrag(event) {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const didMove = drag.moved;
+    drag = null;
+    button.classList.remove("is-dragging");
+    if (!didMove) return;
+    savePosition();
+    suppressClick = true;
+    window.clearTimeout(suppressTimer);
+    suppressTimer = window.setTimeout(() => { suppressClick = false; }, 700);
+  }
+
+  button.addEventListener("pointerup", finishDrag);
+  button.addEventListener("pointercancel", finishDrag);
+  button.addEventListener("click", event => {
+    if (!suppressClick) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    suppressClick = false;
+    window.clearTimeout(suppressTimer);
+  }, true);
+
+  window.addEventListener("resize", () => {
+    if (!hasSavedPosition || drag) return;
+    const rect = button.getBoundingClientRect();
+    const position = setPosition(rect.left, rect.top);
+    try { localStorage.setItem(storageKey, JSON.stringify(position)); } catch (_error) {}
+  });
+}
+
 function mobileGameThumbnail(row) {
   const frame = mobileElement("span", "mobile-game-art");
   const url = cleanGameValue(row.url2);
@@ -165,6 +253,7 @@ function installMobileDatabase() {
   }, "mobile-filter-launch");
   filterButton.setAttribute("aria-haspopup", "dialog");
   shell.append(filterButton);
+  makeMobileFilterButtonDraggable(filterButton);
   const fieldPicker = mobileSelect("Filter by", fields.map(([field, label]) => [field, labels.get(field) || label]));
   if (labels.has("c6")) fieldPicker.value = "c6";
   const filterFieldLabel = mobileElement("label", "", "Filter by");
