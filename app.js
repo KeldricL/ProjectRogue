@@ -1526,6 +1526,40 @@ function getYoutubeVideoId(url) {
   }
 }
 
+const steamCoverLookups = new Map();
+
+function lookupSteamCover(steamUrl, title) {
+  const appId = (steamUrl || "").match(/\/(?:app|games)\/(\d+)(?:[/?#]|$)/i)?.[1];
+  const name = (title || "").trim();
+  if (!appId && !name) return Promise.resolve([]);
+  const key = appId ? "app:" + appId : "title:" + name.toLowerCase();
+  if (steamCoverLookups.has(key)) return steamCoverLookups.get(key);
+  const request = new Promise(function (resolve) {
+    const callback = "rogueSteamCover_" + Array.from(crypto.getRandomValues(new Uint32Array(2)), function (n) { return n.toString(16); }).join("");
+    const script = document.createElement("script");
+    const url = new URL(API_URL);
+    url.searchParams.set("rogueSteamCover", "1");
+    url.searchParams.set("callback", callback);
+    url.searchParams.set(appId ? "appId" : "title", appId || name);
+    function finish(result) {
+      window.clearTimeout(timer);
+      delete window[callback];
+      script.remove();
+      resolve(Array.isArray(result) ? result.filter(function (value) {
+        return typeof value === "string" && /^https:\/\/[^/]+\.steamstatic\.com\//i.test(value);
+      }) : []);
+    }
+    const timer = window.setTimeout(function () { finish([]); }, 12000);
+    window[callback] = finish;
+    script.onerror = function () { finish([]); };
+    script.onload = function () { if (window[callback]) finish([]); };
+    script.src = url.href;
+    document.head.appendChild(script);
+  });
+  steamCoverLookups.set(key, request);
+  return request;
+}
+
 function getSurpriseThumbnailCandidates(link) {
   const kind = getSurpriseLinkKind(link.url, link.label);
   const candidates = [];
@@ -1684,24 +1718,45 @@ function appendSurpriseLinks(parent, row) {
       thumbnailAnchor.className = "surprise-thumbnail-link";
       thumbnailAnchor.setAttribute("aria-label", label + " thumbnail (opens in a new tab)");
       thumbnailAnchor.addEventListener("click", function () { trackSurpriseLinkClick(row, link, link.index); });
-      const thumbnailCandidates = getSurpriseThumbnailCandidates(link);
-      if (thumbnailCandidates.length) {
+      const isSteamLink = link.kind === "steam";
+      const thumbnailCandidates = getSurpriseThumbnailCandidates(link).filter(function (url) {
+        return !isSteamLink || /steamstatic|akamai/i.test(url);
+      });
+      if (thumbnailCandidates.length || isSteamLink) {
         const image = document.createElement("img");
         image.alt = "";
         image.loading = "lazy";
         let thumbnailCandidateIndex = 0;
-        image.addEventListener("error", function () {
-          thumbnailCandidateIndex += 1;
+        let steamCoverLookupStarted = false;
+        async function showNextThumbnail() {
+          if (!thumbnailAnchor.isConnected) return;
           if (thumbnailCandidateIndex < thumbnailCandidates.length) {
-            image.src = thumbnailCandidates[thumbnailCandidateIndex];
-          } else {
-            thumbnailAnchor.classList.add("thumbnail-unavailable");
-            image.remove();
-            thumbnailAnchor.textContent = kindLabel;
+            image.src = thumbnailCandidates[thumbnailCandidateIndex++];
+            return;
           }
-        });
+          if (isSteamLink && !steamCoverLookupStarted) {
+            steamCoverLookupStarted = true;
+            const resolvedCovers = await lookupSteamCover(link.url, row.c0);
+            if (!thumbnailAnchor.isConnected) return;
+            resolvedCovers.forEach(function (url) {
+              if (!thumbnailCandidates.includes(url)) thumbnailCandidates.push(url);
+            });
+            if (thumbnailCandidateIndex < thumbnailCandidates.length) {
+              image.src = thumbnailCandidates[thumbnailCandidateIndex++];
+              return;
+            }
+          }
+          thumbnailAnchor.classList.add("thumbnail-unavailable");
+          image.remove();
+          thumbnailAnchor.textContent = kindLabel;
+        }
+        image.addEventListener("error", showNextThumbnail);
         thumbnailAnchor.appendChild(image);
-        image.src = thumbnailCandidates[0];
+        if (thumbnailCandidates.length) {
+          image.src = thumbnailCandidates[thumbnailCandidateIndex++];
+        } else {
+          showNextThumbnail();
+        }
       } else {
         thumbnailAnchor.classList.add("thumbnail-unavailable");
         thumbnailAnchor.textContent = kindLabel;
