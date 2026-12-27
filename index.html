@@ -42,6 +42,16 @@
       border-radius: 7px !important;
     }
   </style>
+  <style>
+    @media (min-width:761px) {
+      .page-header > div:first-child { flex:1 1 0; min-width:0; }
+      .page-header .header-actions { flex:0 0 min(460px, 48vw); margin-top:30px; }
+      .database-search { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:7px 10px;
+        margin-top:20px; max-width:460px; align-items:center; }
+      .database-search #clear-filters { padding-inline:8px; white-space:nowrap; }
+      .database-status-row { min-height:46px; }
+    }
+  </style>
 </head>
 <body>
   <main class="page-shell">
@@ -49,7 +59,7 @@
     <header class="page-header">
       <div>
         <p class="eyebrow">Keldric Gaming</p>
-        <p class="intro">Search, filter, and sort the games catalog. Drag column headings to rearrange columns. Click the green arrow to pick any filters.  Visit the <a href="https://www.keldricgaming.com/p/definitions.html" target="_blank" rel="noopener noreferrer">Definitions</a> page to better understand how we categorize everything. <br>To contribute a new game or correction to the database, <a href="https://forms.gle/Gk2MqGEVbinivR898" target="_blank" rel="noopener noreferrer">use this form.</a>
+        <p class="intro">Search, filter, and sort the games catalog. Drag column headings to rearrange columns. Click the green arrow to pick any filters.  Visit the <a href="https://www.keldricgaming.com/p/definitions.html" target="_blank" rel="noopener noreferrer">Definitions</a> page to better understand how we categorize everything.<br><br>To contribute a new game or correction to the database, <a href="https://forms.gle/Gk2MqGEVbinivR898" target="_blank" rel="noopener noreferrer">use this form.</a>
         </p>
       </div>
       <div class="header-actions">
@@ -58,6 +68,29 @@
         <button id="clear-filters" type="button">Clear filters</button>
       </div>
     </header>
+    <script>
+      (function () {
+        const wide = window.matchMedia('(min-width:761px)');
+        const actions = document.querySelector('.header-actions');
+        const intro = document.querySelector('.page-header .intro');
+        const box = document.createElement('div');
+        box.className = 'database-search';
+        const fields = [actions.querySelector('.search-label'), document.getElementById('global-search'), document.getElementById('clear-filters')];
+        function positionSearch() {
+          if (wide.matches) {
+            intro.after(box);
+            box.append(...fields);
+          } else if (box.isConnected) {
+            const quick = actions.querySelector('.mobile-quick-views');
+            if (quick) quick.after(...fields);
+            else actions.prepend(...fields);
+            box.remove();
+          }
+        }
+        positionSearch();
+        wide.addEventListener('change', positionSearch);
+      })();
+    </script>
 
     <div class="database-status-row">
       <button id="view-filtered-cards" class="view-filtered-cards" type="button" hidden>View these game cards</button>
