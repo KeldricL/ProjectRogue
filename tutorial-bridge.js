@@ -21,7 +21,7 @@
     clearTimeout(timer);
   }
   const style = document.createElement("style");
-  style.textContent = ".pr-tutorial-mark{outline:3px solid #a2f3b9!important;outline-offset:3px!important;box-shadow:0 0 0 5px #326b49!important;}";
+  style.textContent = ".pr-tutorial-mark{outline:4px solid #ffe13d!important;outline-offset:5px!important;border-radius:0!important;box-shadow:0 0 0 8px rgba(255,225,61,.28)!important;}";
   document.head.append(style);
   window.addEventListener("message", event => {
     if (event.source !== window.parent || !allowed.has(event.origin)) return;
