@@ -10,6 +10,7 @@
     quick: mobile() ? [".mobile-quick-views select"] : ["#surprise-me-button", "#newest-game-button", "#free-games-button", "#steam-deck-verified-button"],
     columns: mobile() ? [".mobile-result-bar"] : ["#column-picker-toggle"],
     compare: mobile() ? [".mobile-quick-views select"] : ["#comparison-game-filter"],
+    cards: mobile() ? [".mobile-game-name"] : ['.tabulator-row .tabulator-cell[tabulator-field="c0"]'],
     calendar: mobile() ? [".mobile-quick-views select"] : ["#rogue-calendar-launch"],
     submit: ['.page-header .intro a[href*="forms.gle"]'],
     definitions: ['.page-header .intro a[href*="/definitions"]']
@@ -56,7 +57,7 @@
         const r = el.getBoundingClientRect();
         return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
       });
-    if (data.target === "filters") elements = elements.slice(0, 1);
+    if (data.target === "filters" || data.target === "cards") elements = elements.slice(0, 1);
     if (!elements.length) return;
     active = data.target;
     elements[0].scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
