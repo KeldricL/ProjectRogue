@@ -1,28 +1,44 @@
-/* Optional connection between the Blogger walkthrough and this database frame. */
+/* Connect the Blogger guide to visible controls in the database frame. */
 (() => {
   if (window.parent === window || document.documentElement.classList.contains("game-card-embed")) return;
   const allowed = new Set(["https://www.keldricgaming.com", "https://keldricgaming.com"]);
-  const targets = {
+  const mobile = () => matchMedia("(max-width:760px)").matches;
+  const targets = () => ({
     search: ["#global-search"],
-    filters: [".mobile-filter-launch", ".tabulator-header .tabulator-header-filter", ".table-frame"],
-    sort: [".mobile-quick-views", "#release-order-filter", ".tabulator-col-sorter", ".page-header"],
-    quick: [".mobile-quick-views", "#free-games-button", ".header-actions"],
-    columns: ["#column-picker-toggle", ".mobile-result-bar", ".table-frame"],
-    compare: ["#comparison-game-filter", ".mobile-quick-views", ".table-frame"],
-    cards: [".mobile-game-name", ".tabulator-row .tabulator-cell", ".table-frame"],
-    saved: ["#want-to-play-filter", ".mobile-quick-views", ".table-frame"],
-    calendar: ["#rogue-calendar-launch", ".mobile-quick-views", ".header-actions"],
-    submit: [".page-header .intro a"]
-  };
-  let marked = null, timer;
-  function clear() {
-    if (marked) marked.classList.remove("pr-tutorial-mark");
-    marked = null;
-    clearTimeout(timer);
+    filters: mobile() ? [".mobile-filter-launch"] : [".tabulator-header .column-filter-choices"],
+    release: mobile() ? [".mobile-quick-views select"] : ["#release-order-filter", "#release-game-type-filter"],
+    quick: mobile() ? [".mobile-quick-views select"] : ["#surprise-me-button", "#newest-game-button", "#free-games-button", "#steam-deck-verified-button"],
+    columns: mobile() ? [".mobile-result-bar"] : ["#column-picker-toggle"],
+    compare: mobile() ? [".mobile-quick-views select"] : ["#comparison-game-filter"],
+    calendar: mobile() ? [".mobile-quick-views select"] : ["#rogue-calendar-launch"],
+    submit: ['.page-header .intro a[href*="forms.gle"]'],
+    definitions: ['.page-header .intro a[href*="/definitions"]']
+  });
+  const layer = document.createElement("div");
+  layer.setAttribute("aria-hidden", "true");
+  layer.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483646;overflow:hidden";
+  document.documentElement.append(layer);
+  let elements = [], active = "", pending = 0;
+  function paint() {
+    pending = 0;
+    layer.replaceChildren();
+    for (const el of elements) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      const box = document.createElement("div");
+      box.style.cssText = "position:absolute;box-sizing:border-box;pointer-events:none;border:4px solid #ffdf00;border-radius:0;box-shadow:0 0 0 2px #201900,0 0 0 4px rgba(255,223,0,.45);";
+      Object.assign(box.style, {left:(r.left-5)+"px", top:(r.top-5)+"px", width:(r.width+10)+"px", height:(r.height+10)+"px"});
+      layer.append(box);
+    }
   }
-  const style = document.createElement("style");
-  style.textContent = ".pr-tutorial-mark{outline:4px solid #ffe13d!important;outline-offset:5px!important;border-radius:0!important;box-shadow:0 0 0 8px rgba(255,225,61,.28)!important;}";
-  document.head.append(style);
+  function schedule() { if (active && !pending) pending = requestAnimationFrame(paint); }
+  function clear() {
+    active = ""; elements = []; layer.replaceChildren();
+    if (pending) cancelAnimationFrame(pending);
+    pending = 0;
+  }
+  window.addEventListener("scroll", schedule, true);
+  window.addEventListener("resize", schedule);
   window.addEventListener("message", event => {
     if (event.source !== window.parent || !allowed.has(event.origin)) return;
     const data = event.data;
@@ -32,15 +48,19 @@
       return;
     }
     clear();
-    if (data.action === "clear") return;
-    if (data.action !== "show" || !Object.hasOwn(targets, data.target)) return;
-    const element = targets[data.target].flatMap(selector => Array.from(document.querySelectorAll(selector)))
-      .find(el => el.getClientRects().length && getComputedStyle(el).visibility !== "hidden");
-    if (!element) return;
-    marked = element;
-    marked.classList.add("pr-tutorial-mark");
-    marked.scrollIntoView({block:"center", inline:"nearest", behavior:"smooth"});
-    timer = setTimeout(clear, 120000);
-    event.source.postMessage({type:"pr-tutorial-position", top: marked.getBoundingClientRect().top}, event.origin);
+    if (data.action !== "show") return;
+    const groups = targets()[data.target];
+    if (!Array.isArray(groups)) return;
+    elements = [...new Set(groups.flatMap(selector => Array.from(document.querySelectorAll(selector))))]
+      .filter(el => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
+      });
+    if (data.target === "filters") elements = elements.slice(0, 1);
+    if (!elements.length) return;
+    active = data.target;
+    elements[0].scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
+    paint();
+    event.source.postMessage({type:"pr-tutorial-position",top:elements[0].getBoundingClientRect().top}, event.origin);
   });
 })();
