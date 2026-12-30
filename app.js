@@ -905,6 +905,9 @@ function normalizeResponse(payload) {
 
   const isPhone = window.matchMedia("(max-width: 600px)").matches;
 
+  // Reserve enough room for the full heading and the sort/hide controls.
+  const headerMeasure = document.createElement("canvas").getContext("2d");
+  if (headerMeasure) headerMeasure.font = '700 14px "IBM Plex Sans", Arial, sans-serif';
   const columns = payload.headers.map(function (header, index) {
     const normalizedHeader = cleanGameValue(header).replace(/[?]/g, "").replace(/\s+/g, " ").toLocaleLowerCase();
     const definition = {
@@ -965,6 +968,11 @@ function normalizeResponse(payload) {
       };
     }
 
+    if (index >= 3) {
+      const title = String(databaseHeaders[index] || "");
+      const textWidth = headerMeasure ? headerMeasure.measureText(title).width : title.length * 9;
+      definition.minWidth = Math.max(isPhone ? 90 : 115, Math.ceil(textWidth) + 62);
+    }
     if (index === 0) definition.width = isPhone ? 150 : 230;
     return definition;
   });

@@ -15,3 +15,31 @@ html:root body .compare-dialog-header {
   border-bottom: 0 !important;
 }
 /* Table borders and row separators remain in place for readability. */
+
+/* Match the quick actions to Steam Deck Verified. */
+html:root body .header-actions .header-button-row :is(
+  #surprise-me-button,#newest-game-button,#free-games-button,
+  #steam-deck-verified-button,#rogue-calendar-launch) {
+  background:#202b2a!important;
+  border:1px solid #4c8760!important;
+  color:var(--pr-mint)!important;
+  box-shadow:none!important;
+  border-radius:0!important;
+}
+html:root body .header-actions .header-button-row :is(
+  #surprise-me-button,#newest-game-button,#free-games-button,
+  #steam-deck-verified-button,#rogue-calendar-launch):is(:hover,[aria-pressed="true"]) {
+  background:var(--pr-tint)!important;
+  border-color:var(--pr-green)!important;
+  color:var(--pr-hover)!important;
+}
+html:root body .header-actions .header-button-row.steam-deck-verified-row {
+  display:flex!important; width:100%!important; padding-left:0!important;
+  gap:8px!important; flex-wrap:nowrap!important;
+}
+html:root body .header-actions .header-button-row.steam-deck-verified-row > :is(
+  #steam-deck-verified-button,#rogue-calendar-launch) {
+  flex:1 1 0!important; width:0!important; min-width:0!important;
+  box-sizing:border-box!important; white-space:normal!important;
+}
+html:root body .header-actions #rogue-calendar-launch > span {transform:none!important}
