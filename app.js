@@ -971,7 +971,8 @@ function normalizeResponse(payload) {
     if (index >= 3) {
       const title = String(databaseHeaders[index] || "");
       const textWidth = headerMeasure ? headerMeasure.measureText(title).width : title.length * 9;
-      definition.minWidth = Math.max(isPhone ? 90 : 115, Math.ceil(textWidth) + 62);
+      definition.minWidth = isPhone ? 80 : 90;
+      definition.width = Math.max(definition.minWidth, Math.ceil(textWidth) + 70);
     }
     if (index === 0) definition.width = isPhone ? 150 : 230;
     return definition;
@@ -2872,6 +2873,38 @@ function addColumnPicker(columns) {
   });
 }
 
+// Size columns from the complete header title and its controls, never from row values.
+function sizeColumnsFromHeaderTitles() {
+  if (!table) return;
+  const measure = document.createElement("canvas").getContext("2d");
+  if (!measure) return;
+  table.getColumns().forEach(function (column) {
+    const field = column.getField();
+    const index = /^c(\d+)$/.exec(field || "");
+    if (!index || Number(index[1]) < 3) return;
+    const element = column.getElement();
+    const title = element && element.querySelector(".tabulator-col-title");
+    const content = element && element.querySelector(".tabulator-col-content");
+    const holder = element && element.querySelector(".tabulator-col-title-holder");
+    const sorter = element && element.querySelector(".tabulator-col-sorter");
+    if (!title || !content || !holder || !element.getClientRects().length) return;
+    const titleStyle = getComputedStyle(title);
+    const contentStyle = getComputedStyle(content);
+    const holderStyle = getComputedStyle(holder);
+    measure.font = titleStyle.font || [
+      titleStyle.fontStyle, titleStyle.fontWeight, titleStyle.fontSize, titleStyle.fontFamily
+    ].join(" ");
+    const text = String(column.getDefinition().title || "");
+    const letterSpacing = parseFloat(titleStyle.letterSpacing) || 0;
+    const titleWidth = measure.measureText(text).width + Math.max(0, text.length - 1) * letterSpacing;
+    const padding = (parseFloat(contentStyle.paddingLeft) || 0) + (parseFloat(contentStyle.paddingRight) || 0);
+    const controls = sorter ? Math.max(sorter.scrollWidth, sorter.getBoundingClientRect().width) : 0;
+    const gap = controls ? (parseFloat(holderStyle.columnGap) || 0) : 0;
+    // Include a small buffer for borders and browser rounding.
+    column.setWidth(Math.max(90, Math.ceil(titleWidth + padding + controls + gap + 7)));
+  });
+}
+
 function addColumnHideButtons() {
   if (!table) return;
 
@@ -2947,7 +2980,16 @@ async function startDatabase() {
       placeholder: "No games match these filters.",
     });
 
-    table.on("tableBuilt", addColumnHideButtons);
+    table.on("columnVisibilityChanged", function (_column, visible) {
+      if (visible) window.requestAnimationFrame(sizeColumnsFromHeaderTitles);
+    });
+    table.on("tableBuilt", function () {
+      addColumnHideButtons();
+      window.requestAnimationFrame(sizeColumnsFromHeaderTitles);
+      if (document.fonts) document.fonts.ready.then(function () {
+        window.requestAnimationFrame(sizeColumnsFromHeaderTitles);
+      });
+    });
     addColumnPicker(normalized.columns);
     window.requestAnimationFrame(addColumnHideButtons);
 
