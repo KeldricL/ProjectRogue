@@ -771,3 +771,15 @@ dialog.compare-dialog > .compare-card-grid > article.surprise-card.compare-game-
 @supports (grid-template-rows:subgrid) {
   .surprise-card .surprise-link-card {grid-row:span 2;grid-template-rows:subgrid}
 }
+
+
+/* Fine separators between populated card sections. */
+.surprise-card .surprise-primary-fields:not([hidden]) + .surprise-tags:not([hidden]),
+.surprise-card .surprise-tags:not([hidden]) + .surprise-details:not([hidden]),
+.surprise-card .surprise-detail-grid + .surprise-feature-section {
+  border-top:1px solid #364543!important;
+  padding-top:7px!important;
+}
+.surprise-card .surprise-primary-fields:not([hidden]) + .surprise-tags:not([hidden]) {margin-top:0!important}
+.surprise-card .surprise-tags:not([hidden]) + .surprise-details:not([hidden]) {margin-top:0!important}
+.surprise-card .surprise-detail-grid + .surprise-feature-section {margin-top:8px!important}
