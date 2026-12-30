@@ -704,3 +704,39 @@ dialog.compare-dialog > .compare-card-grid > article.surprise-card.compare-game-
 .surprise-game-link {border-radius:6px}
 .page-header .intro a {color:var(--pr-mint);text-underline-offset:3px}
 .page-header .intro a:hover {color:var(--pr-hover)}
+
+
+/* Compact game cards: labels and values are plain text, with controls retained. */
+.surprise-card .surprise-primary-fact,
+.surprise-card .surprise-tag,
+.surprise-card .surprise-detail-item,
+.surprise-card .surprise-game-link {
+  background:transparent!important;
+  border:0!important;
+  border-radius:0!important;
+  box-shadow:none!important;
+  padding:0!important;
+}
+.surprise-card .surprise-primary-fact {min-width:0}
+.surprise-card .surprise-primary-fields {gap:4px 14px!important;margin-bottom:9px!important}
+.surprise-card .surprise-field-label {margin-bottom:1px!important}
+.surprise-card .surprise-tags {margin:2px 0 9px!important}
+.surprise-card .surprise-tag-columns {gap:8px 14px!important}
+.surprise-card .surprise-tag-column {gap:5px!important}
+.surprise-card .surprise-tag-group {gap:2px!important}
+.surprise-card .surprise-tag-list {gap:3px 8px!important}
+.surprise-card .surprise-tag {min-height:0!important;line-height:1.3!important}
+.surprise-card .surprise-details {margin-top:5px!important}
+.surprise-card .surprise-detail-grid {gap:4px 12px!important}
+.surprise-card .surprise-detail-item {gap:2px 5px!important;min-height:0!important}
+.surprise-card .surprise-feature-section {margin-top:7px!important}
+.surprise-card .surprise-feature-heading {margin-bottom:4px!important}
+.surprise-card .surprise-feature-list {gap:4px 6px!important}
+.surprise-card .surprise-links {margin-top:9px!important;padding-top:7px!important}
+.surprise-card .surprise-link-cards {gap:6px 10px!important}
+.surprise-card .surprise-link-card {gap:3px!important}
+.surprise-card .surprise-game-link {min-height:0!important;line-height:1.35!important}
+.surprise-card .surprise-game-link:hover {text-decoration:underline!important}
+.surprise-card :is(.surprise-game-link,.surprise-tag):focus-visible {
+  outline:2px solid #8cdda0!important;outline-offset:2px!important;
+}
