@@ -2874,14 +2874,14 @@ function addColumnPicker(columns) {
 }
 
 // Size columns from the complete header title and its controls, never from row values.
-function sizeColumnsFromHeaderTitles() {
+function sizeColumnsFromHeaderTitles(keepLarger) {
   if (!table) return;
   const measure = document.createElement("canvas").getContext("2d");
   if (!measure) return;
   table.getColumns().forEach(function (column) {
     const field = column.getField();
     const index = /^c(\d+)$/.exec(field || "");
-    if (!index || Number(index[1]) < 3) return;
+    if (!index || Number(index[1]) < 1) return;
     const element = column.getElement();
     const title = element && element.querySelector(".tabulator-col-title");
     const content = element && element.querySelector(".tabulator-col-content");
@@ -2901,7 +2901,11 @@ function sizeColumnsFromHeaderTitles() {
     const controls = sorter ? Math.max(sorter.scrollWidth, sorter.getBoundingClientRect().width) : 0;
     const gap = controls ? (parseFloat(holderStyle.columnGap) || 0) : 0;
     // Include a small buffer for borders and browser rounding.
-    column.setWidth(Math.max(90, Math.ceil(titleWidth + padding + controls + gap + 7)));
+    const width = Math.max(90, Math.ceil(titleWidth + padding + controls + gap + 32));
+    column.getDefinition().width = width;
+    if (keepLarger ? column.getWidth() < width : column.getWidth() !== width) {
+      column.setWidth(width);
+    }
   });
 }
 
@@ -2981,13 +2985,16 @@ async function startDatabase() {
     });
 
     table.on("columnVisibilityChanged", function (_column, visible) {
-      if (visible) window.requestAnimationFrame(sizeColumnsFromHeaderTitles);
+      if (visible) window.requestAnimationFrame(function () { sizeColumnsFromHeaderTitles(true); });
+    });
+    table.on("renderComplete", function () {
+      window.requestAnimationFrame(function () { sizeColumnsFromHeaderTitles(true); });
     });
     table.on("tableBuilt", function () {
       addColumnHideButtons();
-      window.requestAnimationFrame(sizeColumnsFromHeaderTitles);
+      window.requestAnimationFrame(function () { sizeColumnsFromHeaderTitles(false); });
       if (document.fonts) document.fonts.ready.then(function () {
-        window.requestAnimationFrame(sizeColumnsFromHeaderTitles);
+        window.requestAnimationFrame(function () { sizeColumnsFromHeaderTitles(false); });
       });
     });
     addColumnPicker(normalized.columns);
@@ -3340,4 +3347,5 @@ async function captureProjectRogueDiscordCard(card) {
     return data;
   } finally { host.remove(); }
 }
+
 

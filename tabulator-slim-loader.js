@@ -27,12 +27,13 @@ window.Tabulator = Tabulator;
 
 // Start the existing database application only after Tabulator is ready.
 const app = document.createElement("script");
-app.src = "app.js?v=header-width-3";
+app.src = "app.js?v=verified-width-4";
 app.onerror = function () {
   const status = document.getElementById("status");
   if (status) status.textContent = "The database application could not load. Please reload the page.";
 };
 document.body.appendChild(app);
+
 
 
 
