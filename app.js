@@ -3207,6 +3207,34 @@ function initProjectRogueDiscordAdmin() {
 }
 initProjectRogueDiscordAdmin();
 
+// Embed the same IBM Plex Sans faces used by the database in exported PNGs.
+let projectRogueCardFontCssPromise;
+function getProjectRogueCardFontCss() {
+  if (!projectRogueCardFontCssPromise) {
+    projectRogueCardFontCssPromise = (async function () {
+      const link = document.querySelector('link[rel="stylesheet"][href*="database-visual-style.css"]');
+      if (!link) throw new Error("The IBM Plex Sans stylesheet is missing. Reload the database.");
+      const response = await fetch(link.href);
+      if (!response.ok) throw new Error("Could not load the card font.");
+      const css = await response.text();
+      const faces = (css.match(/@font-face\s*\{[^}]+\}/gi) || [])
+        .filter(face => /IBM Plex Sans/i.test(face) && /data:font\/woff2;base64,/i.test(face));
+      if (!faces.length) throw new Error("The embedded IBM Plex Sans fonts were not found.");
+      await Promise.all([400, 500, 600, 700].map(weight =>
+        document.fonts.load(weight + ' 16px "IBM Plex Sans"').then(loaded => {
+          if (!loaded.length) throw new Error("IBM Plex Sans could not be loaded.");
+        })
+      ));
+      await document.fonts.ready;
+      return faces.join("\n");
+    })().catch(error => {
+      projectRogueCardFontCssPromise = null;
+      throw error;
+    });
+  }
+  return projectRogueCardFontCssPromise;
+}
+
 async function captureProjectRogueDiscordCard(card) {
   if (!card || !window.htmlToImage) throw new Error("Card capture is unavailable.");
   const width = Math.round(card.getBoundingClientRect().width);
@@ -3217,7 +3245,12 @@ async function captureProjectRogueDiscordCard(card) {
   host.setAttribute("aria-hidden", "true");
   host.style.cssText = "position:fixed!important;left:-100000px!important;top:0!important;margin:0!important;width:" +
     width + "px!important;max-width:none!important;max-height:none!important;height:auto!important;overflow:visible!important;pointer-events:none!important;";
+  const fontEmbedCSS = await getProjectRogueCardFontCss();
   const copy = card.cloneNode(true);
+  [copy, ...copy.querySelectorAll("*")].forEach(element => {
+    if (element.namespaceURI === "http://www.w3.org/2000/svg") return;
+    element.style.setProperty("font-family", '"IBM Plex Sans", Arial, sans-serif', "important");
+  });
   copy.querySelectorAll("[data-project-rogue-discord]").forEach(el => el.remove());
   copy.style.setProperty("width", width + "px", "important");
   copy.style.setProperty("max-height", "none", "important");
@@ -3249,7 +3282,7 @@ async function captureProjectRogueDiscordCard(card) {
     const height = Math.ceil(copy.getBoundingClientRect().height);
     if (height > 6000 || height * width > 7000000) throw new Error("This card is too large to capture.");
     const data = await window.htmlToImage.toPng(copy, {
-      width, height, pixelRatio: 1, skipFonts: true,
+      width, height, pixelRatio: 1, fontEmbedCSS, skipFonts: false,
       style: { margin: "0", transform: "none" }
     });
     if (!data.startsWith("data:image/png;base64,")) throw new Error("PNG capture failed.");
